@@ -24,7 +24,7 @@
     --tab-attention-icon-color: {{accent}} !important;
     --lwt-tab-line-color: {{accent}} !important;
     --chrome-content-separator-color: {{border}} !important;
-    --focus-outline-color: {{accent}} !important;
+    --focus-outline-color: {{textSelection}} !important;
     --arrowpanel-background: {{surfaceAlt}} !important;
     --arrowpanel-color: {{text}} !important;
     --arrowpanel-border-color: {{border}} !important;
