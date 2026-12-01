@@ -396,8 +396,15 @@ def limine_detected():
     names = (LIMINE_EFI_CONFIGS if efi else ()) + LIMINE_CONFIGS
     found = []
     for volume in boot_volumes():
-        for name in names:
-            path = volume / name
+        paths = [volume / name for name in names]
+        if efi:
+            # Limine first checks beside its EFI executable. Its directory can be
+            # vendor-specific (for example EFI/arch-limine), not just EFI/BOOT
+            # or EFI/limine, so include direct child directories of EFI here.
+            efi_dir = volume / 'EFI'
+            if efi_dir.is_dir():
+                paths.extend(sorted(efi_dir.glob('*/limine.conf')))
+        for path in paths:
             # FAT names are case-insensitive, so one file can show up under two spellings.
             if path.is_file() and not any(os.path.samefile(path, other) for other in found):
                 found.append(path)
