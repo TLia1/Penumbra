@@ -163,7 +163,7 @@ def launch_command(desktop, project):
         command = [*EDITORS[entry], '--new-window', project]
     elif entry in terminals:
         command = [*terminals[entry], project]
-    elif entry in ('io.github.lia.files', 'org.kde.dolphin'):
+    elif entry in ('io.github.tlia1.pawth', 'org.kde.dolphin'):
         command.append(Path(project).as_uri())
     else:
         return command

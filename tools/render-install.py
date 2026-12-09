@@ -53,8 +53,8 @@ if state.exists():
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(state, dest)
 subprocess.run([root / 'bin/penumbra-corners', 'restore'], env=env, check=True)
-# Lia Files is optional, so render its corners alongside its app configuration.
-app_config = stage / 'apps/lia-files/config'
+# Pawth is optional, so render its corners alongside its app configuration.
+app_config = stage / 'apps/pawth/config'
 if app_config.is_dir():
     subprocess.run([root / 'bin/penumbra-corners', 'restore'], env={**env, 'XDG_CONFIG_HOME': str(app_config)}, check=True)
 

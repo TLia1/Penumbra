@@ -16,7 +16,7 @@ Add a trailing `# description` to a custom binding to label its action.
 | Super+Enter / Super+Q | Chosen terminal (Kitty by default) |
 | Super+Space / Super+R | App launcher (`>` runs a command, `?` searches the web, `/` finds files; sums, units and currencies are worked out) |
 | Alt+Tab | Jump to an open window (the launcher's Windows mode) |
-| Super+E | Chosen file manager (Lia Files, or Dolphin if only that is installed) |
+| Super+E | Chosen file manager (Pawth, or Dolphin if only that is installed) |
 | Super+B | Your default web browser (`xdg-settings set default-web-browser NAME.desktop` changes it) |
 | Super+C | Close focused window |
 | Super+V | Toggle floating |
@@ -70,7 +70,7 @@ Click the status capsule or move the pointer to the top-right hot corner for the
 
 **Saved workspaces.** Arrange the apps for a task, open Overview, and select **Saved workspaces → New workspace**. You can also press **Ctrl+S** inside Overview. Give the task a name such as *Development*, choose the tags to include on each display, and select **Save workspace**. The visible tags are selected initially. You can include tags that are currently out of view.
 
-Optionally enter a project folder such as `~/Projects/orbit` when saving or updating a workspace. Newly opened Kitty, foot, Alacritty, Konsole, and WezTerm windows start in that folder. Newly opened VS Code, Code OSS, VSCodium, Lia Files and Dolphin windows open the folder. Existing windows keep their current location. Clear the field on update to remove it.
+Optionally enter a project folder such as `~/Projects/orbit` when saving or updating a workspace. Newly opened Kitty, foot, Alacritty, Konsole, and WezTerm windows start in that folder. Newly opened VS Code, Code OSS, VSCodium, Pawth and Dolphin windows open the folder. Existing windows keep their current location. Clear the field on update to remove it.
 
 Choose **Open** or enter the workspace name in **Super+Space** to return to a task. Penumbra reuses matching windows, launches missing apps through their desktop entries, restores the selected tags’ tiling layouts, and returns to their saved views. If a display is disconnected, its tags move to the built-in display or, on a desktop, the focused display. Penumbra shows any remapped tags and apps it could not reopen. **Update…** captures the current arrangement again. **Delete** removes the saved workspace and leaves its apps running.
 

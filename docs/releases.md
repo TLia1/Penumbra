@@ -86,7 +86,7 @@ That installer predates version receipts. After it succeeds, remove
 ## Cutting the next release
 
 Update `VERSION`, the standalone `RELEASE_TAG` in `tools/install-arch.sh` and
-these migration notes together. Pin the matching Lia Files commit in that script.
+these migration notes together. Pin the matching Pawth commit in that script.
 Document moves, retired stock files and any preference conversions in both
 directions, and implement them in the installer before tagging.
 

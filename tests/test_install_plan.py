@@ -120,7 +120,7 @@ class InstallPlan(unittest.TestCase):
         core = next(p for p in bundles if p.name.startswith('penumbra-desktop-'))
         subprocess.run(['bsdtar', '-xf', core, '-C', stage], check=True)
         bundle = stage / 'usr/share/penumbra-desktop'
-        self.prepare_entry('io.github.lia.Files')
+        self.prepare_entry('io.github.TLia1.Pawth')
         args = ('--user-only', '--offline', '--distro', 'arch', '--yes')
         self.run_in_home(bundle / 'install.sh', *args)
         config = self.home / '.config'
@@ -147,8 +147,8 @@ class InstallPlan(unittest.TestCase):
         self.assertEqual((self.home / '.local/share/penumbra/installed-version').read_bytes(),
                          (ROOT / 'VERSION').read_bytes())
 
-    def test_archiso_user_phase_opens_lia_files(self):
-        self.prepare_entry('io.github.lia.Files')
+    def test_archiso_user_phase_opens_pawth(self):
+        self.prepare_entry('io.github.TLia1.Pawth')
         self.run_in_home('bash', '-c', 'source "$1/tools/install-arch.sh"; DESKTOP_USER=desktop; LAYOUT=us; '
                          'configure_desktop_user "$1" "$HOME"', '_', ROOT)
-        self.open_from_installed_binding('io.github.lia.Files', self.home / '.config')
+        self.open_from_installed_binding('io.github.TLia1.Pawth', self.home / '.config')

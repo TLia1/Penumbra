@@ -95,7 +95,7 @@ class SavedWorkspaces(unittest.TestCase):
         ws.manage('replace', 'Work', None, {})
         self.assertEqual(ws.load()['Work']['project'], str(folder))
         self.assertEqual(ws.launch_command('kitty.desktop', str(folder)), ['kitty', '--directory', str(folder)])
-        self.assertEqual(ws.launch_command('io.github.lia.Files', str(folder))[-1], folder.as_uri())
+        self.assertEqual(ws.launch_command('io.github.TLia1.Pawth', str(folder))[-1], folder.as_uri())
         self.assertEqual(ws.launch_command('firefox', str(folder)), ['gtk-launch', '--', 'firefox'])
         folder.rmdir()
         with self.assertRaisesRegex(ValueError, 'unavailable'):

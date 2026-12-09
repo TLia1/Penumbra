@@ -78,8 +78,8 @@ class SettingsDefaults(unittest.TestCase):
     """install.sh and penumbra-settings both know the settings' defaults."""
 
     def test_installer_matches_penumbra_settings(self):
-        # With nothing detected: no keyboard from localectl, and Lia Files installed.
-        result = bash('localectl_field() { :; }; settings=([file_manager]=io.github.lia.Files); detect_settings; '
+        # With nothing detected: no keyboard from localectl, and Pawth installed.
+        result = bash('localectl_field() { :; }; settings=([file_manager]=io.github.TLia1.Pawth); detect_settings; '
                       'for key in "${SETTING_KEYS[@]}"; do printf "%s=%s\\n" "$key" "${settings[$key]}"; done', 'arch')
         self.assertEqual(result.returncode, 0, result.stderr)
         installer = dict(line.split('=', 1) for line in result.stdout.splitlines())
@@ -203,7 +203,7 @@ class AppColors(unittest.TestCase):
             localectl_field() { :; }
             export XDG_DATA_HOME=$HOME/data XDG_DATA_DIRS=$HOME/empty
             mkdir -p "$XDG_DATA_HOME/applications"
-            desktop=$XDG_DATA_HOME/applications/io.github.lia.Files.desktop
+            desktop=$XDG_DATA_HOME/applications/io.github.TLia1.Pawth.desktop
             printf '[Desktop Entry]\\nType=Application\\nName=Files\\nExec=/bin/true %%U\\n' > "$desktop"
             settings=(); detect_settings; echo "${settings[file_manager]}"
             "$ROOT/bin/penumbra-settings" get | python3 -c 'import json,sys; print(json.load(sys.stdin)["file_manager"])'
@@ -211,9 +211,9 @@ class AppColors(unittest.TestCase):
             rm "$desktop"
             settings=(); detect_settings; echo "${settings[file_manager]}"
         ''')
-        self.assertEqual(out.splitlines(), ['io.github.lia.Files', 'io.github.lia.Files', 'custom', 'org.kde.dolphin'])
+        self.assertEqual(out.splitlines(), ['io.github.TLia1.Pawth', 'io.github.TLia1.Pawth', 'custom', 'org.kde.dolphin'])
 
-    def test_saved_dolphin_is_preserved_even_with_lia_installed(self):
+    def test_saved_dolphin_is_preserved_even_with_pawth_installed(self):
         out = self.run_install('''
             SETTINGS_FILE=~/.config/penumbra/settings.conf; mkdir -p ~/.config/penumbra
             printf '%s\\n' file_manager=org.kde.dolphin terminal=kitty > "$SETTINGS_FILE"
@@ -237,19 +237,19 @@ class AppColors(unittest.TestCase):
         ''')
         self.assertEqual(out.splitlines(), ['none', 'Folders open in org.example.Files.', 'org.example.Files.desktop'])
 
-    def test_stale_user_lia_overrides_are_removed(self):
+    def test_stale_user_pawth_overrides_are_removed(self):
         out = self.run_install('''
             XDG_DATA_HOME=~/data
             mkdir -p ~/data/dbus-1/services ~/data/xdg-desktop-portal/portals ~/data/applications
-            printf '[D-BUS Service]\\nExec=/nonexistent/lia-files-portal --file-chooser-portal\\n' \\
-                > ~/data/dbus-1/services/org.freedesktop.impl.portal.desktop.lia.service
-            touch ~/data/xdg-desktop-portal/portals/lia.portal
-            printf '[Desktop Entry]\\nExec=/bin/sh %%U\\n' > ~/data/applications/io.github.lia.Files.desktop
-            clean_stale_lia_overrides && echo cleaned
-            test ! -e ~/data/dbus-1/services/org.freedesktop.impl.portal.desktop.lia.service
-            test ! -e ~/data/xdg-desktop-portal/portals/lia.portal
-            test -e ~/data/applications/io.github.lia.Files.desktop
-            clean_stale_lia_overrides || echo kept
+            printf '[D-BUS Service]\\nExec=/nonexistent/pawth-portal --file-chooser-portal\\n' \\
+                > ~/data/dbus-1/services/org.freedesktop.impl.portal.desktop.pawth.service
+            touch ~/data/xdg-desktop-portal/portals/pawth.portal
+            printf '[Desktop Entry]\\nExec=/bin/sh %%U\\n' > ~/data/applications/io.github.TLia1.Pawth.desktop
+            clean_stale_pawth_overrides && echo cleaned
+            test ! -e ~/data/dbus-1/services/org.freedesktop.impl.portal.desktop.pawth.service
+            test ! -e ~/data/xdg-desktop-portal/portals/pawth.portal
+            test -e ~/data/applications/io.github.TLia1.Pawth.desktop
+            clean_stale_pawth_overrides || echo kept
         ''')
         self.assertEqual(out.splitlines(), ['cleaned', 'kept'])
 
@@ -258,9 +258,9 @@ class AppColors(unittest.TestCase):
             flatpak() { [[ $1 = info ]]; }
             BACKUP=$runs/20260103-000000; mkdir -p "$BACKUP"
             install_app_colors >/dev/null
-            test -s ~/.var/app/io.github.lia.Files/config/lia-files/penumbra.css
-            test -s ~/.var/app/io.github.lia.Files/data/gtksourceview-5/styles/penumbra.xml
-            test -s ~/.var/app/io.github.lia.Files/data/lia-files/actions/penumbra-wallpaper.desktop
+            test -s ~/.var/app/io.github.TLia1.Pawth/config/pawth/penumbra.css
+            test -s ~/.var/app/io.github.TLia1.Pawth/data/gtksourceview-5/styles/penumbra.xml
+            test -s ~/.var/app/io.github.TLia1.Pawth/data/pawth/actions/penumbra-wallpaper.desktop
             echo flatpak
         ''')
         self.assertEqual(out.strip(), 'flatpak')

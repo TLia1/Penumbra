@@ -9,7 +9,7 @@ source=("penumbra-$pkgver.tar.gz")
 sha256sums=('@SHA256@')
 
 # Keep the same layout as a checkout so packaged and source installs render identically.
-_apps=(apps palette/templates/apps share/{gtksourceview-5,kio,lia-files} palette/templates/share/gtksourceview-5)
+_apps=(apps palette/templates/apps share/{gtksourceview-5,kio,pawth} palette/templates/share/gtksourceview-5)
 _editor=(config/nvim palette/templates/config/nvim tools/install-neovim.sh)
 _boot=(boot tools/install-boot.py)
 

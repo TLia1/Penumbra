@@ -43,7 +43,7 @@ sddm-greeter-qt6 --test-mode --theme /usr/share/sddm/themes/penumbra
 - `system/` mirrors absolute system paths: SDDM configuration and complete theme, and the cursor theme.
 - `palette/` holds the palette and the templates of the generated colour files (see [Edit the source palette](appearance.md#edit-the-source-palette)).
 - `apps/` holds colours for apps Penumbra doesn't install, used only when the app is (see [Application themes](appearance.md#application-themes)).
-- `share/kio/servicemenus/penumbra-wallpaper.desktop` and `share/lia-files/actions/penumbra-wallpaper.desktop` → Dolphin and Lia Files right-click **Set as Wallpaper** for images, GIFs and videos.
+- `share/kio/servicemenus/penumbra-wallpaper.desktop` and `share/pawth/actions/penumbra-wallpaper.desktop` → Dolphin and Pawth right-click **Set as Wallpaper** for images, GIFs and videos.
 - `previews/` contains live desktop captures (`aurora-workspace.png`, `desktop.png`, `solar-corona.png`, `starlight.png`, `workspace.png`, `control-center.png`, `launcher.png`, `motion.webp`), the Moonwake scene with sample audio bands (`moonwake.webp`), offline QML component studies (`widgets.png`, `widgets-light.png`, `aesthetics.png`), and the cursor sheet (`cursors.png`).
 
 `@@PLACEHOLDERS@@` in configuration files (for example, your home folder in the two Qt configurations) are filled in by the installer as it copies them. All other paths are portable home-relative paths or fixed standard system paths. The default shell changes through `usermod`; the installer does not copy account/password databases.

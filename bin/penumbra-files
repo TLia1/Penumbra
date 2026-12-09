@@ -32,9 +32,9 @@ def desktop_entry(app):
                 executable = shlex.split(fields['Exec'])[0]
                 if shutil.which(executable):
                     return path
-                # An abandoned ~/.local Lia build can shadow a working system copy.
+                # An abandoned ~/.local Pawth build can shadow a working system copy.
                 # set_folder_default cleans up this same stale override during installation.
-                if app.removesuffix('.desktop') == 'io.github.lia.Files' and directory == data and executable.startswith('/'):
+                if app.removesuffix('.desktop') == 'io.github.TLia1.Pawth' and directory == data and executable.startswith('/'):
                     continue
                 return None
             return path if fields.getboolean('DBusActivatable', fallback=False) else None
@@ -52,7 +52,7 @@ def detect():
             return default
     except (OSError, subprocess.TimeoutExpired):
         pass
-    return 'io.github.lia.Files' if desktop_entry('io.github.lia.Files') else 'org.kde.dolphin'
+    return 'io.github.TLia1.Pawth' if desktop_entry('io.github.TLia1.Pawth') else 'org.kde.dolphin'
 
 
 if __name__ == '__main__':

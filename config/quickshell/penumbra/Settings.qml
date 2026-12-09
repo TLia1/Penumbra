@@ -164,7 +164,7 @@ Singleton {
             // an empty string explicitly uses the computer's time zone.
             property var weatherPlace: null
             property string dockMode: "off" // off, auto, empty
-            property var dockPins: ["firefox", "kitty", "io.github.lia.Files"]
+            property var dockPins: ["firefox", "kitty", "io.github.TLia1.Pawth"]
             property bool hotCorner: true
             property string tilingLayout: "dwindle"
             property bool showAllTags: false

@@ -40,7 +40,7 @@ Settings (detected on the first run, then remembered in $SETTINGS_FILE):
   --numlock on|off     Turn Num Lock on when you log in.
   --shell fish|keep    Make fish your login shell, or keep the current one.
   --terminal APP       Terminal for Super+Enter, by its desktop file: kitty, foot...
-  --file-manager APP   File manager for Super+E: io.github.lia.Files, org.kde.dolphin...
+  --file-manager APP   File manager for Super+E: io.github.TLia1.Pawth, org.kde.dolphin...
   --idle-dim MIN       Minutes idle before the screen dims, or never.
   --idle-lock MIN      Minutes idle before the screen locks, or never.
   --idle-screen-off MIN
@@ -185,7 +185,7 @@ load_saved_settings() {
 file_manager_available() { "$ROOT/bin/penumbra-files" --check "$1"; }
 
 # A full Arch install can supply Dolphin from the repositories. The ISO has already
-# installed Lia Files by the time it reaches this step.
+# installed Pawth by the time it reaches this step.
 ensure_file_manager() {
     local app=${settings[file_manager]}
     file_manager_available "$app" && return 0
@@ -696,21 +696,21 @@ configure_keyring() {
     fi
 }
 
-# User-level D-Bus services or desktop files from an uninstalled ~/.local build of Lia Files shadow
+# User-level D-Bus services or desktop files from an uninstalled ~/.local build of Pawth shadow
 # the system installation in /usr/local or /usr and break the file chooser portal when their binary
 # is gone. Remove only user overrides whose Exec= path no longer exists.
-clean_stale_lia_overrides() {
+clean_stale_pawth_overrides() {
     local data=${XDG_DATA_HOME:-$HOME/.local/share} file bin removed=0
     for file in \
-        "$data/dbus-1/services/org.freedesktop.impl.portal.desktop.lia.service" \
-        "$data/dbus-1/services/io.github.lia.Files.FileManager1.service" \
-        "$data/applications/io.github.lia.Files.desktop"; do
+        "$data/dbus-1/services/org.freedesktop.impl.portal.desktop.pawth.service" \
+        "$data/dbus-1/services/io.github.TLia1.Pawth.FileManager1.service" \
+        "$data/applications/io.github.TLia1.Pawth.desktop"; do
         [[ -f $file ]] || continue
         bin=$(sed -n 's/^Exec=["'\'']*\([^"'\'' ]*\).*/\1/p' "$file")
         if [[ $bin == /* && ! -x $bin ]]; then
             remove_file "$file"
-            local portal=$data/xdg-desktop-portal/portals/lia.portal
-            if [[ $file == *portal.desktop.lia.service && -e $portal ]]; then remove_file "$portal"; fi
+            local portal=$data/xdg-desktop-portal/portals/pawth.portal
+            if [[ $file == *portal.desktop.pawth.service && -e $portal ]]; then remove_file "$portal"; fi
             removed=1
         fi
     done
@@ -720,7 +720,7 @@ clean_stale_lia_overrides() {
 # Folders open in the chosen file manager, as when you choose it in Settings → Default apps. Only
 # once it is installed: its desktop file has to exist.
 set_folder_default() {
-    clean_stale_lia_overrides || true
+    clean_stale_pawth_overrides || true
     local app=${settings[file_manager]%.desktop}.desktop
     file_manager_available "$app" || return 0
     command -v xdg-mime >/dev/null || return 0
@@ -732,14 +732,14 @@ set_folder_default() {
     echo "Folders open in ${settings[file_manager]}."
 }
 
-# The portal reads portals.conf when it starts: restart it when that changed or Lia Files is
+# The portal reads portals.conf when it starts: restart it when that changed or Pawth is
 # installed, so Open, Select Folder and Save dialogs come from the chosen backend now. Apps keep
 # working; it is started on demand.
 restart_portal() {
     local conf=.config/xdg-desktop-portal/portals.conf stale=0
-    clean_stale_lia_overrides && stale=1
+    clean_stale_pawth_overrides && stale=1
     if (( ! stale )) && ! grep -qxF -- "$CONFIG_HOME/xdg-desktop-portal/portals.conf" "$BACKUP/new-files.txt" 2>/dev/null \
-        && [[ ! -e $BACKUP/$conf && ! -e $BACKUP/xdg-config/xdg-desktop-portal/portals.conf ]] && ! command -v lia-files >/dev/null; then
+        && [[ ! -e $BACKUP/$conf && ! -e $BACKUP/xdg-config/xdg-desktop-portal/portals.conf ]] && ! command -v pawth >/dev/null; then
         return 0
     fi
     if (( stale )) && command -v gdbus >/dev/null; then
@@ -773,11 +773,11 @@ install_app_colors() {
         for command in ${APP_COMMANDS[$app]:-$app}; do
             command -v "$command" >/dev/null && found=1
         done
-        if [[ $app = lia-files ]] && command -v flatpak >/dev/null && flatpak info io.github.lia.Files >/dev/null 2>&1; then
+        if [[ $app = pawth ]] && command -v flatpak >/dev/null && flatpak info io.github.TLia1.Pawth >/dev/null 2>&1; then
             found=1
-            install_tree "$dir/config" "$HOME/.var/app/io.github.lia.Files/config"
-            install_tree "${PREPARED:-$ROOT}/share/gtksourceview-5" "$HOME/.var/app/io.github.lia.Files/data/gtksourceview-5"
-            install_tree "$ROOT/share/lia-files" "$HOME/.var/app/io.github.lia.Files/data/lia-files"
+            install_tree "$dir/config" "$HOME/.var/app/io.github.TLia1.Pawth/config"
+            install_tree "${PREPARED:-$ROOT}/share/gtksourceview-5" "$HOME/.var/app/io.github.TLia1.Pawth/data/gtksourceview-5"
+            install_tree "$ROOT/share/pawth" "$HOME/.var/app/io.github.TLia1.Pawth/data/pawth"
         fi
         [[ -n $found ]] || continue
         [[ ! -d $dir/config ]] || install_tree "$dir/config" "$CONFIG_HOME"
@@ -787,26 +787,26 @@ install_app_colors() {
     done
 }
 
-color_lia-files() {
+color_pawth() {
     (( ! PLAN )) || return 0
-    if command -v gsettings >/dev/null && gsettings list-schemas | grep -qx io.github.lia.Files; then
+    if command -v gsettings >/dev/null && gsettings list-schemas | grep -qx io.github.TLia1.Pawth; then
         local key current
         for key in text-scheme-dark text-scheme-light; do
             # Older builds may not have the new appearance keys yet.
-            gsettings list-keys io.github.lia.Files | grep -qx "$key" || continue
-            current=$(gsettings get io.github.lia.Files "$key")
+            gsettings list-keys io.github.TLia1.Pawth | grep -qx "$key" || continue
+            current=$(gsettings get io.github.TLia1.Pawth "$key")
             if [[ $key = text-scheme-dark && $current = "'Adwaita-dark'" ]]; then
-                gsettings set io.github.lia.Files "$key" penumbra
+                gsettings set io.github.TLia1.Pawth "$key" penumbra
             elif [[ $key = text-scheme-light && $current = "'Adwaita'" ]]; then
-                gsettings set io.github.lia.Files "$key" penumbra-light
+                gsettings set io.github.TLia1.Pawth "$key" penumbra-light
             fi
         done
     fi
     # Flatpak has its own settings backend and schemas.
-    if command -v flatpak >/dev/null && flatpak info io.github.lia.Files >/dev/null 2>&1; then
+    if command -v flatpak >/dev/null && flatpak info io.github.TLia1.Pawth >/dev/null 2>&1; then
         local key scheme current
         for key in text-scheme-dark text-scheme-light; do
-            current=$(flatpak run --command=gsettings io.github.lia.Files get io.github.lia.Files "$key" 2>/dev/null) || continue
+            current=$(flatpak run --command=gsettings io.github.TLia1.Pawth get io.github.TLia1.Pawth "$key" 2>/dev/null) || continue
             if [[ $key = text-scheme-dark && $current = "'Adwaita-dark'" ]]; then
                 scheme=penumbra
             elif [[ $key = text-scheme-light && $current = "'Adwaita'" ]]; then
@@ -814,7 +814,7 @@ color_lia-files() {
             else
                 continue
             fi
-            flatpak run --command=gsettings io.github.lia.Files set io.github.lia.Files "$key" "$scheme" || true
+            flatpak run --command=gsettings io.github.TLia1.Pawth set io.github.TLia1.Pawth "$key" "$scheme" || true
         done
     fi
 }
@@ -1008,7 +1008,7 @@ EOF
 
 # Firefox: every profile imports the colours from its chrome/userChrome.css, which Firefox reads
 # once user.js allows it (on its next start). user.js also sends its Open and Save dialogs (where a
-# download goes) through the file chooser portal, so they are Lia Files' like other apps'.
+# download goes) through the file chooser portal, so they are Pawth's like other apps'.
 color_firefox() {
     local root profile
     for root in "$HOME/.mozilla/firefox" "$CONFIG_HOME/mozilla/firefox"; do

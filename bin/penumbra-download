@@ -432,7 +432,7 @@ def choose_folder(args):
 
 
 def portal_folder(start_folder):
-    """The folder picked in the file chooser portal's dialog (Lia Files' or GTK's); '' when
+    """The folder picked in the file chooser portal's dialog (Pawth's or GTK's); '' when
     cancelled, None when there is no portal to ask."""
     try:
         import gi

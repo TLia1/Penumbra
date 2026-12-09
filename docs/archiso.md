@@ -19,9 +19,9 @@ The resulting GPT layout is:
 | Root | Remaining space; at least 32 GiB | ext4 | `/` |
 
 It installs the standard `linux` kernel, firmware, CPU microcode, NetworkManager,
-detected GPU drivers, multilib, rEFInd, Plymouth, Lia Files and
+detected GPU drivers, multilib, rEFInd, Plymouth, Pawth and
 Penumbra. SDDM and the network/audio services are enabled for the next boot.
-Lia Files builds as the new user; root installs its dependencies and resulting
+Pawth builds as the new user; root installs its dependencies and resulting
 package. Choosing **no sudo** never grants that user temporary sudo privileges.
 
 Encryption, dual boot, BIOS boot, legacy proprietary NVIDIA drivers and hibernation
@@ -72,7 +72,7 @@ References: [NVIDIA's supported GPUs](https://github.com/NVIDIA/open-gpu-kernel-
 
 ## Choose the desktop revision
 
-The standalone installer pins Penumbra to `v0.1.0` and Lia Files to a specific
+The standalone installer pins Penumbra to `v0.1.0` and Pawth to a specific
 commit. It fetches both sources and checks the Penumbra packaging recipe before
 partitioning. The target builds the same four Arch packages as an existing
 desktop install, installs them together with pacman, then applies the packaged
@@ -83,7 +83,7 @@ a standalone ISO. To test a packaging branch before tagging, select it explicitl
 install-arch --penumbra-ref YOUR_BRANCH_OR_TAG
 ```
 
-Lia Files is fetched from **<https://github.com/TLia1/Lia-s-file-linux>**, including
+Pawth is fetched from **<https://github.com/TLia1/Pawth>**, including
 `build-aux/PKGBUILD`. At implementation time its recipe referenced an unpublished
 `v1.0.0` tag. The installer uses the fetched recipe with a local `git archive` of
 that **same commit**, replacing only `source`, `sha256sums` and `_srcdir` in its
@@ -93,11 +93,11 @@ The checksum checks archive integrity; it is not an independent authenticity
 signature. GitHub is the source of trust for both projects. You can review the
 recipe and installer before confirming disk erasure.
 
-Use `--lia-ref REF` to select another published Lia Files branch, tag or commit.
+Use `--pawth-ref REF` to select another published Pawth branch, tag or commit.
 Source commits are recorded in `/root/penumbra-install/sources.txt` on the target.
 The Penumbra checkout remains at `~/Penumbra` for source upgrades. The initial
-Arch packages are in `~/.cache/penumbra-packages` and Lia's build files are in
-`~/.cache/lia-files-build`. See the [release guide](releases.md) for later upgrades and rollback.
+Arch packages are in `~/.cache/penumbra-packages` and Pawth's build files are in
+`~/.cache/pawth-build`. See the [release guide](releases.md) for later upgrades and rollback.
 
 ## Put the script in your Arch ISO
 

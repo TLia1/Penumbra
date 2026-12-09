@@ -38,20 +38,20 @@ if [[ -d $config/rofi ]]; then
   echo '/* Rounded: penumbra.rasi as it is. Written by penumbra-corners. */' > "$config/rofi/corners.rasi"
  fi
 fi
-# Lia Files watches both native and Flatpak configuration directories.
-for lia_config in "$config/lia-files" "$HOME/.var/app/io.github.lia.Files/config/lia-files"; do
- if [[ -d $lia_config ]]; then
+# Pawth watches both native and Flatpak configuration directories.
+for pawth_config in "$config/pawth" "$HOME/.var/app/io.github.TLia1.Pawth/config/pawth"; do
+ if [[ -d $pawth_config ]]; then
   if [[ $current = sharp ]]; then
-   cat > "$lia_config/corners.css" <<'CSS'
+   cat > "$pawth_config/corners.css" <<'CSS'
 :root {
- --lia-radius-small: 0px; --lia-radius: 0px; --lia-radius-large: 0px;
- --lia-radius-popover: 0px; --lia-radius-chip: 0px;
- --lia-radius-bar: 0px; --lia-radius-drive-bar: 0px;
+ --pawth-radius-small: 0px; --pawth-radius: 0px; --pawth-radius-large: 0px;
+ --pawth-radius-popover: 0px; --pawth-radius-chip: 0px;
+ --pawth-radius-bar: 0px; --pawth-radius-drive-bar: 0px;
 }
-window.lia-window.csd { border-radius: 0; }
+window.pawth-window.csd { border-radius: 0; }
 CSS
   else
-   echo '/* Rounded: Lia Files defaults. Written by penumbra-corners. */' > "$lia_config/corners.css"
+   echo '/* Rounded: Pawth defaults. Written by penumbra-corners. */' > "$pawth_config/corners.css"
   fi
  fi
  done

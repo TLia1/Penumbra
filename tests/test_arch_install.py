@@ -63,21 +63,21 @@ class ArchInstaller(unittest.TestCase):
             pinned = git('rev-parse', 'HEAD')
             git('tag', 'v' + (desktop / 'VERSION').read_text().strip())
             git('commit', '--allow-empty', '-qm', 'development')
-            lia, git = repo('lia', ())
-            recipe = lia / 'build-aux/PKGBUILD'
+            pawth, git = repo('pawth', ())
+            recipe = pawth / 'build-aux/PKGBUILD'
             recipe.parent.mkdir()
-            recipe.write_text('pkgname=lia-files\n')
+            recipe.write_text('pkgname=pawth\n')
             git('add', '.')
             git('commit', '-qm', 'companion release')
             companion = git('rev-parse', 'HEAD')
             git('commit', '--allow-empty', '-qm', 'development')
 
-            env.update(EXPECTED=pinned, LIA_REF=companion, DESKTOP=desktop.as_uri(), COMPANION=lia.as_uri())
+            env.update(EXPECTED=pinned, PAWTH_REF=companion, DESKTOP=desktop.as_uri(), COMPANION=pawth.as_uri())
             check = bash("""
                 trap '[[ -z $WORK ]] || rm -rf -- "$WORK"' EXIT
-                PENUMBRA_REF=$RELEASE_TAG PENUMBRA_URL=$DESKTOP LIA_URL=$COMPANION
+                PENUMBRA_REF=$RELEASE_TAG PENUMBRA_URL=$DESKTOP PAWTH_URL=$COMPANION
                 fetch_sources
-                [[ $PENUMBRA_COMMIT == "$EXPECTED" && $LIA_COMMIT == "$LIA_REF" ]]
+                [[ $PENUMBRA_COMMIT == "$EXPECTED" && $PAWTH_COMMIT == "$PAWTH_REF" ]]
             """, env=env)
             self.assertEqual(check.returncode, 0, check.stderr)
 

@@ -27,8 +27,8 @@ PanelWindow {
         const groups = [];
         for (const id of Settings.dockPins) {
             let entry = DesktopEntries.heuristicLookup(id);
-            if (!entry && (id === "io.github.lia.Files" || id === "org.kde.dolphin"))
-                entry = DesktopEntries.heuristicLookup(id === "io.github.lia.Files" ? "org.kde.dolphin" : "io.github.lia.Files");
+            if (!entry && (id === "io.github.TLia1.Pawth" || id === "org.kde.dolphin"))
+                entry = DesktopEntries.heuristicLookup(id === "io.github.TLia1.Pawth" ? "org.kde.dolphin" : "io.github.TLia1.Pawth");
             if (entry && !groups.some(g => g.key === entry.id))
                 groups.push({ key: entry.id, entry, windows: [], pin: id });
         }

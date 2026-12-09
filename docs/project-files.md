@@ -96,7 +96,7 @@ These executable scripts are installed into `~/.local/bin`. Quickshell calls the
 | `apps/firefox/chrome/penumbra.css` | Firefox browser chrome and user-interface colour rules. |
 | `apps/firefox/chrome/penumbra-content.css` | Firefox web-content colour adjustments used by the browser theme. |
 | `apps/lazygit/config/lazygit/penumbra.yml` | lazygit interface colours. |
-| `apps/lia-files/config/lia-files/penumbra.css` | Lia Files file manager's Penumbra interface colours. |
+| `apps/pawth/config/pawth/penumbra.css` | Pawth file manager's Penumbra interface colours. |
 | `apps/mpv/config/mpv/penumbra.conf` | mpv profile and interface colours. |
 | `apps/spicetify/config/spicetify/Themes/Penumbra/color.ini` | Spotify/Spicetify theme palette values. |
 | `apps/spicetify/config/spicetify/Themes/Penumbra/user.css` | Spotify/Spicetify theme layout and CSS. |
@@ -125,7 +125,7 @@ Each file under `palette/templates/apps/` generates the same relative app file d
 | `palette/templates/apps/delta/config/git/penumbra-delta.gitconfig` | delta palette and mode. |
 | `palette/templates/apps/firefox/chrome/penumbra.css` and `penumbra-content.css` | Firefox chrome and content CSS. |
 | `palette/templates/apps/lazygit/config/lazygit/penumbra.yml` | lazygit colours. |
-| `palette/templates/apps/lia-files/config/lia-files/penumbra.css` | Lia Files colours. |
+| `palette/templates/apps/pawth/config/pawth/penumbra.css` | Pawth colours. |
 | `palette/templates/apps/mpv/config/mpv/penumbra.conf` | mpv theme profile. |
 | `palette/templates/apps/spicetify/config/spicetify/Themes/Penumbra/color.ini` and `user.css` | Spicetify values and CSS. |
 | `palette/templates/apps/vesktop/config/vesktop/themes/penumbra.theme.css` | Vesktop CSS. |
@@ -457,7 +457,7 @@ These images and short animations are documentation/design captures rather than 
 | `share/color-schemes/Penumbra.colors` | KDE desktop colour scheme. |
 | `share/gtksourceview-5/styles/penumbra.xml` and `penumbra-light.xml` | Dark and light GtkSourceView syntax styles. |
 | `share/kio/servicemenus/penumbra-wallpaper.desktop` | KDE service-menu action to use an image as the Penumbra wallpaper. |
-| `share/lia-files/actions/penumbra-wallpaper.desktop` | Matching wallpaper action for Lia Files. |
+| `share/pawth/actions/penumbra-wallpaper.desktop` | Matching wallpaper action for Pawth. |
 | `share/penumbra/artwork.py` | Creates deterministic palette/accent variants of Penumbra's original wallpaper SVGs. |
 | `share/penumbra/palette.py` | Shared palette loading/rendering, OKLCH conversion, contrast, accent, and wallpaper colour logic. |
 | `share/penumbra/wallpaper-colors.json` | Hand-picked accent colours associated with built-in Penumbra wallpapers. |

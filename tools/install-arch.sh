@@ -3,10 +3,10 @@
 set -Eeuo pipefail
 
 PENUMBRA_URL=https://github.com/TLia1/Panumbra.git
-LIA_URL=https://github.com/TLia1/Lia-s-file-linux.git
+PAWTH_URL=https://github.com/TLia1/Pawth.git
 # Standalone ArchISO copies carry the release pins with them.
 RELEASE_TAG=v0.2.0
-LIA_RELEASE_COMMIT=03f9dce408753fecc090833ec573255a5093a225
+PAWTH_RELEASE_COMMIT=03f9dce408753fecc090833ec573255a5093a225
 TARGET=/mnt/penumbra
 WORK=''
 MOUNTED=0
@@ -27,14 +27,14 @@ prompt() {
 }
 usage() {
     cat <<'EOF'
-Usage: install-arch [--penumbra-ref BRANCH_OR_TAG] [--lia-ref BRANCH_OR_TAG]
+Usage: install-arch [--penumbra-ref BRANCH_OR_TAG] [--pawth-ref BRANCH_OR_TAG]
 
 Interactive x86_64 UEFI installation from ArchISO. Erases a whole disk and creates:
   1 GiB FAT32 EFI /boot, configurable swap, remaining space ext4 /.
-Installs Arch, rEFInd, Plymouth, Lia Files and Penumbra. Prompts for networking,
+Installs Arch, rEFInd, Plymouth, Pawth and Penumbra. Prompts for networking,
 disk, locale, timezone, keyboard, hostname, user, passwords and sudo membership.
 Detects Intel/AMD/NVIDIA graphics; asks which NVIDIA driver to use before erasure.
-Uses the pinned Penumbra release and Lia Files commit by default. Sources are
+Uses the pinned Penumbra release and Pawth commit by default. Sources are
 downloaded and checked before disk erasure. No unattended or erase-confirmation bypass.
 See docs/archiso.md for ISO building, limitations and recovery instructions.
 EOF
@@ -291,9 +291,9 @@ fetch_sources() {
     WORK=$(mktemp -d /tmp/penumbra-arch.XXXXXXXX)
     chmod 755 "$WORK"
     git clone --depth 1 --branch "$PENUMBRA_REF" -- "$PENUMBRA_URL" "$WORK/Penumbra"
-    git init -q "$WORK/Lia-s-file-linux"
-    git -C "$WORK/Lia-s-file-linux" fetch --depth 1 -- "$LIA_URL" "$LIA_REF"
-    git -C "$WORK/Lia-s-file-linux" checkout --detach FETCH_HEAD
+    git init -q "$WORK/Pawth"
+    git -C "$WORK/Pawth" fetch --depth 1 -- "$PAWTH_URL" "$PAWTH_REF"
+    git -C "$WORK/Pawth" checkout --detach FETCH_HEAD
     [[ -x $WORK/Penumbra/tools/build-arch-packages.sh && -f $WORK/Penumbra/packaging/arch/PKGBUILD.in ]] \
         || die 'The selected Penumbra revision lacks Arch release packaging.'
     if [[ $PENUMBRA_REF == "$RELEASE_TAG" ]]; then
@@ -302,34 +302,34 @@ fetch_sources() {
         [[ $tag_commit == "$(git -C "$WORK/Penumbra" rev-parse HEAD)" && v$(cat "$WORK/Penumbra/VERSION") == "$RELEASE_TAG" ]] \
             || die 'Release tag, checkout and VERSION disagree.'
     fi
-    [[ -f $WORK/Penumbra/install.sh && -f $WORK/Lia-s-file-linux/build-aux/PKGBUILD ]] || die 'GitHub checkout is missing an installer or PKGBUILD.'
+    [[ -f $WORK/Penumbra/install.sh && -f $WORK/Pawth/build-aux/PKGBUILD ]] || die 'GitHub checkout is missing an installer or PKGBUILD.'
     grep -q -- '--offline)' "$WORK/Penumbra/install.sh" \
         || die 'Publish the Penumbra install.sh --offline change to GitHub first, or use --penumbra-ref with a branch containing it. No disk has been erased.'
     [[ -f $WORK/Penumbra/config/mango/config.conf && -f $WORK/Penumbra/config/systemd/user/penumbra-idle.service ]] \
         || die 'Select a published MangoWM-only desktop revision with --penumbra-ref. No disk has been erased.'
     PENUMBRA_COMMIT=$(git -C "$WORK/Penumbra" rev-parse HEAD)
-    LIA_COMMIT=$(git -C "$WORK/Lia-s-file-linux" rev-parse HEAD)
-    mkdir "$WORK/lia-build"
-    cp "$WORK/Lia-s-file-linux/build-aux/PKGBUILD" "$WORK/lia-build/PKGBUILD.upstream"
-    cp "$WORK/lia-build/PKGBUILD.upstream" "$WORK/lia-build/PKGBUILD"
+    PAWTH_COMMIT=$(git -C "$WORK/Pawth" rev-parse HEAD)
+    mkdir "$WORK/pawth-build"
+    cp "$WORK/Pawth/build-aux/PKGBUILD" "$WORK/pawth-build/PKGBUILD.upstream"
+    cp "$WORK/pawth-build/PKGBUILD.upstream" "$WORK/pawth-build/PKGBUILD"
     # The published recipe currently references a nonexistent v1.0.0 tag. Build its matching
     # fetched source instead, without executing a GitHub PKGBUILD as root or trusting SKIP.
-    git -C "$WORK/Lia-s-file-linux" archive --format=tar.gz --prefix="Lia-s-file-linux-$LIA_COMMIT/" \
-        -o "$WORK/lia-build/lia-files-$LIA_COMMIT.tar.gz" HEAD
+    git -C "$WORK/Pawth" archive --format=tar.gz --prefix="Pawth-$PAWTH_COMMIT/" \
+        -o "$WORK/pawth-build/pawth-$PAWTH_COMMIT.tar.gz" HEAD
     local checksum
-    checksum=$(sha256sum "$WORK/lia-build/lia-files-$LIA_COMMIT.tar.gz")
-    cat >> "$WORK/lia-build/PKGBUILD" <<EOF
+    checksum=$(sha256sum "$WORK/pawth-build/pawth-$PAWTH_COMMIT.tar.gz")
+    cat >> "$WORK/pawth-build/PKGBUILD" <<EOF
 
 # install-arch: use a verified local snapshot of the same GitHub commit as this recipe.
-source=('lia-files-$LIA_COMMIT.tar.gz')
+source=('pawth-$PAWTH_COMMIT.tar.gz')
 sha256sums=('${checksum%% *}')
-_srcdir='Lia-s-file-linux-$LIA_COMMIT'
+_srcdir='Pawth-$PAWTH_COMMIT'
 EOF
     say "Penumbra commit: $PENUMBRA_COMMIT"
-    say "Lia Files commit: $LIA_COMMIT"
+    say "Pawth commit: $PAWTH_COMMIT"
     echo 'The GitHub installer and PKGBUILD execute code during installation.'
-    if ask 'Review the Lia Files build recipe and Penumbra installer?'; then
-        less "$WORK/lia-build/PKGBUILD" "$WORK/Penumbra/install.sh"
+    if ask 'Review the Pawth build recipe and Penumbra installer?'; then
+        less "$WORK/pawth-build/PKGBUILD" "$WORK/Penumbra/install.sh"
     fi
 }
 
@@ -385,11 +385,11 @@ install_base() {
     genfstab -U "$TARGET" | awk '$3 != "swap"' > "$TARGET/etc/fstab"
     printf 'UUID=%s none swap defaults 0 0\n' "$(blkid -s UUID -o value "$SWAP_PART")" >> "$TARGET/etc/fstab"
     install -d -m 700 "$TARGET/root/penumbra-install"
-    cp -a "$WORK/lia-build" "$TARGET/root/penumbra-install/"
+    cp -a "$WORK/pawth-build" "$TARGET/root/penumbra-install/"
     cp -a "$WORK/Penumbra" "$TARGET/root/penumbra-install/"
     # Configuration contains no passwords, and is shell-escaped before being sourced in chroot.
     local key
-    for key in TIMEZONE LOCALE KEYMAP LAYOUT HOSTNAME DESKTOP_USER SUDO_USER_ENABLED PENUMBRA_COMMIT LIA_COMMIT \
+    for key in TIMEZONE LOCALE KEYMAP LAYOUT HOSTNAME DESKTOP_USER SUDO_USER_ENABLED PENUMBRA_COMMIT PAWTH_COMMIT \
         GPU_INTEL GPU_AMD GPU_NVIDIA GPU_NVIDIA_DRIVER GPU_EARLY_MODULES; do
         printf '%s=%q\n' "$key" "${!key}"
     done > "$TARGET/root/penumbra-install/settings"
@@ -465,27 +465,27 @@ configure_target() {
     systemctl enable NetworkManager systemd-timesyncd
 
     local home=/home/$DESKTOP_USER build repo
-    build=$home/.cache/lia-files-build
+    build=$home/.cache/pawth-build
     repo=$home/Penumbra
     install -d -o "$DESKTOP_USER" -g "$DESKTOP_USER" "$home/.cache"
-    mv /root/penumbra-install/lia-build "$build"
+    mv /root/penumbra-install/pawth-build "$build"
     mv /root/penumbra-install/Penumbra "$repo"
     chown -R "$DESKTOP_USER:$DESKTOP_USER" "$build" "$repo"
     # A PKGBUILD is shell code: only makepkg as the unprivileged user evaluates it.
     # shellcheck disable=SC2016 # Expanded by the unprivileged inner shell.
-    runuser -u "$DESKTOP_USER" -- bash -c 'cd "$1" && makepkg --printsrcinfo' _ "$build" > /root/penumbra-install/lia.SRCINFO
+    runuser -u "$DESKTOP_USER" -- bash -c 'cd "$1" && makepkg --printsrcinfo' _ "$build" > /root/penumbra-install/pawth.SRCINFO
     local deps=() packages=()
     mapfile -t deps < <(awk '$1 ~ /^(depends|makedepends|checkdepends)(_x86_64)?$/ && $2 == "=" {print $3}' \
-        /root/penumbra-install/lia.SRCINFO | sort -u)
-    (( ${#deps[@]} )) || die 'No Lia Files dependencies found in the fetched recipe.'
+        /root/penumbra-install/pawth.SRCINFO | sort -u)
+    (( ${#deps[@]} )) || die 'No Pawth dependencies found in the fetched recipe.'
     pacman -S --needed --noconfirm -- "${deps[@]}" gvfs gvfs-mtp gvfs-smb udisks2
-    PHASE='building Lia Files'
+    PHASE='building Pawth's
     # shellcheck disable=SC2016 # Expanded by the unprivileged inner shell.
     runuser -u "$DESKTOP_USER" -- bash -c 'cd "$1" && makepkg --cleanbuild --noconfirm' _ "$build"
     mapfile -t packages < <(find "$build" -maxdepth 1 -type f -name '*.pkg.tar.*' ! -name '*.sig')
-    (( ${#packages[@]} )) || die 'Lia Files build produced no package.'
+    (( ${#packages[@]} )) || die 'Pawth build produced no package.'
     pacman -U --noconfirm -- "${packages[@]}"
-    command -v lia-files >/dev/null || die 'The built package did not install lia-files.'
+    command -v pawth >/dev/null || die 'The built package did not install pawth.'
 
     PHASE='installing Penumbra'
     local artifacts=$home/.cache/penumbra-packages
@@ -505,7 +505,7 @@ configure_desktop_user() {
         -u XDG_CACHE_HOME -u XDG_RUNTIME_DIR -u MANGO_INSTANCE_SIGNATURE \
         HOME="$home" USER="$DESKTOP_USER" LOGNAME="$DESKTOP_USER" \
         dbus-run-session -- bash "$repo/install.sh" --user-only --offline --distro arch \
-        --layout "$LAYOUT" --shell fish --file-manager io.github.lia.Files --yes < /dev/null
+        --layout "$LAYOUT" --shell fish --file-manager io.github.TLia1.Pawth --yes < /dev/null
 }
 
 configure_boot() {
@@ -548,16 +548,16 @@ EOF
         grep -Eq '/nvidia[-_]drm\.ko(\.|$)' /root/penumbra-install/initramfs-contents.txt \
             || die 'NVIDIA DRM module missing from initramfs.'
     fi
-    printf 'Penumbra %s\nLia Files %s\n' "$PENUMBRA_COMMIT" "$LIA_COMMIT" > /root/penumbra-install/sources.txt
+    printf 'Penumbra %s\nPawth %s\n' "$PENUMBRA_COMMIT" "$PAWTH_COMMIT" > /root/penumbra-install/sources.txt
 }
 
 main() {
-    PENUMBRA_REF=$RELEASE_TAG LIA_REF=$LIA_RELEASE_COMMIT
+    PENUMBRA_REF=$RELEASE_TAG PAWTH_REF=$PAWTH_RELEASE_COMMIT
     while (( $# )); do
         case $1 in
             -h|--help) usage; return ;;
             --penumbra-ref) PENUMBRA_REF=${2:?Missing branch/tag}; shift ;;
-            --lia-ref) LIA_REF=${2:?Missing branch/tag}; shift ;;
+            --pawth-ref) PAWTH_REF=${2:?Missing branch/tag}; shift ;;
             --inside-chroot) configure_target; return ;;
             *) die "Unknown option: $1" ;;
         esac
