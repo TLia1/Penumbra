@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """List Mango outputs, or preview a layout until the shell sends 'keep' on stdin."""
 import json
+import math
 import os
 from pathlib import Path
 import re
 import select
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
@@ -13,6 +15,46 @@ import tempfile
 CONFIG = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'mango/monitors.conf'
 TRANSFORMS = ('normal', '90', '180', '270', 'flipped', 'flipped-90', 'flipped-180', 'flipped-270')
 MODE = re.compile(r'([1-9]\d*)x([1-9]\d*)@(\d+(?:\.\d+)?)')
+
+
+def f32(value):
+    """A number in single precision, as Mango and wlroots keep a scale."""
+    return struct.unpack('f', struct.pack('f', value))[0]
+
+
+def nominal_scale(scale):
+    """A scale read back from Mango, as the 120th clients render at when it is that close.
+
+    Mango reports scales in 1/256ths (1.2 reads 1.199219), and rules hold the gapless
+    value save() writes; both mean the same step of Wayland's fractional scale.
+    """
+    step = round(scale * 120) / 120
+    return step if abs(scale - step) < 1 / 256 else scale
+
+
+def gapless_scale(scale, width, height):
+    """The scale to write so a screen's box in Mango's layout covers every pixel of its mode.
+
+    wlroots sizes a screen as int(pixels / scale) in single precision and draws a box
+    round(size * scale) pixels wide. At 1.2, 1920 / 1.2f is 1599.9999, so a 1920x1080 panel
+    becomes 1599x899 and a fullscreen window leaves its last column and row uncovered
+    (2560x1440 at 1.199219 does the same). Move the scale by at most 0.002, keeping the
+    120th clients render at, to the nearest value whose box draws back onto the whole mode
+    and has the rounded size Settings -> Displays lays screens out with. Without one, keep it.
+    """
+    def fits(value):
+        s = f32(value)
+        for pixels in (width, height):
+            box = int(f32(pixels / s))
+            if box != math.floor(pixels / scale + 0.5) or math.floor(f32(box * s) + 0.5) != pixels:
+                return False
+        return True
+
+    for step in range(2001):
+        for value in dict.fromkeys((round(scale - step / 1e6, 6), round(scale + step / 1e6, 6))):
+            if fits(value) and round(value * 120) == round(scale * 120):
+                return value
+    return scale
 
 
 def randr(*args):
@@ -86,6 +128,7 @@ def screens():
                 scale = configured_scale
         except ValueError:
             pass  # A Mango variable may supply the scale. Use the compositor's value.
+        scale = nominal_scale(scale)
         def layout_value(key, fallback=0):
             value = rule.get(key, '')
             return int(value) if value.lstrip('-').isdigit() else fallback
@@ -129,12 +172,15 @@ def save(layout):
         indices = [i for i, line in enumerate(lines) if matches(parse_rule(line), s)]
         rule = parse_rule(lines[indices[0]]) if indices else {}
         rule['name'] = name
-        rule.update(x=s['x'], y=s['y'], scale=s['scale'], rr=s['transform'])
+        mode = MODE.fullmatch(s['mode'])
+        scale = nominal_scale(s['scale'])
+        if mode:
+            scale = gapless_scale(scale, int(mode[1]), int(mode[2]))
+        rule.update(x=s['x'], y=s['y'], scale=scale, rr=s['transform'])
         if s['enabled']:
             rule.pop('disable', None)
         else:
             rule['disable'] = 1
-        mode = MODE.fullmatch(s['mode'])
         if mode:
             rule.update(zip(('width', 'height', 'refresh'), mode.groups()))
             if s['mode'] == s['customMode'] or s['mode'] not in s['modes']:

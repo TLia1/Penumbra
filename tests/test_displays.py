@@ -1,7 +1,9 @@
 """Display discovery and mode trials with an isolated monitor config and compositor."""
 import json
+import math
 from pathlib import Path
 import runpy
+import struct
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -74,6 +76,36 @@ class Displays(unittest.TestCase):
         self.assertIn('1280x720@60Hz', calls[2])
         self.assertIn('1920x1080@144Hz', calls[-1])
         self.assertEqual(self.config.read_bytes(), before)
+
+    def test_saved_scale_leaves_no_uncovered_edge(self):
+        def drawn(pixels, scale):
+            # wlroots: the layout box is int(pixels / scale) in floats, drawn round(box * scale) wide.
+            single = lambda v: struct.unpack('f', struct.pack('f', v))[0]
+            s = single(scale)
+            box = int(single(pixels / s))
+            return box, math.floor(single(box * s) + 0.5)
+
+        # The values Mango had: a fullscreen window missed the last column and row.
+        self.assertEqual(drawn(1920, 1.2), (1599, 1919))
+        self.assertEqual(drawn(1440, 1.199219), (1200, 1439))
+        gapless = self.api['gapless_scale']
+        for (width, height), scale, size in [((1920, 1080), 1.2, (1600, 900)),
+                                             ((2560, 1440), 1.2, (2133, 1200)),
+                                             ((3840, 2160), 1.666667, (2304, 1296)),
+                                             ((1920, 1080), 1.125, (1707, 960))]:
+            written = gapless(scale, width, height)
+            self.assertEqual(round(written * 120), round(scale * 120))  # Clients render the same.
+            self.assertEqual((drawn(width, written)[0], drawn(height, written)[0]), size)
+            self.assertEqual((drawn(width, written)[1], drawn(height, written)[1]), (width, height))
+        self.assertEqual(gapless(1.25, 2560, 1440), 1.25)  # Exact scales are kept as they are.
+        # No scale near 1.5 gives 2256x1504 the 1504x1003 Displays lays out; keep the choice.
+        self.assertEqual(gapless(1.5, 2256, 1504), 1.5)
+
+        screen, = self.screens()
+        self.api['save']([screen])
+        self.assertIn('scale:1.199999,', self.config.read_text())
+        reopened, = self.screens()
+        self.assertEqual(reopened['scale'], 1.2)
 
 
 if __name__ == '__main__':

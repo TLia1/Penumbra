@@ -22,6 +22,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -164,7 +165,13 @@ def mango_settings(values):
         lines.append(f'xkb_rules_options={values["kb_options"]}')
     lines.append(f'numlock_on={1 if values["numlock"] == "on" else 0}')
     if values['scale'] != 'auto':
-        lines.append(f'monitor_rule=name:.*,scale:{values["scale"]}')
+        # Mango keeps the scale as a float, where 1.2 is 1.2000000477: 1920 / 1.2 then truncates to
+        # 1599 and a fullscreen window misses the screen's last column and row. Just below the
+        # number, a screen whose pixels divide by it keeps its whole size.
+        scale = float(values['scale'])
+        if struct.unpack('f', struct.pack('f', scale))[0] > scale:
+            scale = round(scale - 1e-6, 6)
+        lines.append(f'monitor_rule=name:.*,scale:{scale:.6f}'.rstrip('0').rstrip('.'))
     shell = {}
     try:
         loaded = json.loads((CONFIG / 'penumbra' / 'shell.json').read_text())

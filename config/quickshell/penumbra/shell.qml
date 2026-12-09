@@ -21,6 +21,13 @@ ShellRoot {
             required property var modelData
             // Keep the original stacking position under the bar, dock and sheets. An idle
             // backdrop needs only one transparent pixel and an empty input region.
+            // That pixel sits inset from the top-right corner, never on a screen's left edge:
+            // at a fractional scale an X11 fullscreen window (Proton games) is a fraction of a
+            // pixel wider than its screen and re-covers the next screen's first column on every
+            // frame. A surface wholly inside that column flips hidden/visible each frame and
+            // Mango sends it fresh DMA-BUF feedback each time; this never-redrawn pixel never
+            // reads it, so every format-table fd stays open until the shell hits its 1024-fd
+            // limit and Wayland drops it ("file descriptor expected ... format_table").
             PanelWindow {
                 id: backdropWindow
                 readonly property bool catching: Ui.openPanel !== "" && Ui.panelGrabFocus
@@ -29,10 +36,11 @@ ShellRoot {
                 visible: Wm.isMango
                 color: "transparent"
                 exclusionMode: ExclusionMode.Ignore
-                anchors { top: true; left: true; bottom: catching; right: catching }
+                anchors { top: true; right: true; bottom: catching; left: catching }
                 implicitWidth: 1
                 implicitHeight: 1
                 margins.top: fullscreen ? 0 : Theme.barHeight + 10
+                margins.right: catching ? 0 : Theme.edge
                 mask: Region { item: panelBackdrop }
                 // A fullscreen client covers the top layer, including the usual bar strip.
                 WlrLayershell.layer: fullscreen ? WlrLayer.Overlay : WlrLayer.Top
