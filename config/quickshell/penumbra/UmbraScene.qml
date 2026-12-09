@@ -5,8 +5,9 @@ import "umbra/layers.js" as Scene
 
 // Umbra: totality over a black alpine lake. Stars twinkle, the galaxy and the halo breathe, thin
 // cloud drifts across the glow, the streamers sway, the diamond ring flares, mist breathes in the
-// valley and the corona's light runs over the water. With music, the corona becomes the spectrum,
-// its glow and the lane on the water swell with the bass and motes dance along the shores.
+// valley and the corona's light runs over the water. With music, pillars of light rise on the far
+// bank as the spectrum, the corona's glow and the lane on the water swell with the bass and motes
+// dance along the shores.
 WallpaperScene {
     id: root
     folder: "umbra"
@@ -71,13 +72,6 @@ WallpaperScene {
         zoom: 1 + 0.04 * root.wave(11)
         opacity: 0.7 + 0.3 * root.wave(5.1, 2)
     }
-    Loader {
-        x: root.eclipse.x
-        y: root.eclipse.y
-        z: 8
-        active: depth.live
-        sourceComponent: Umbra.Corona { samples: root.spectrum }
-    }
     SceneLayer { scene: root; name: "body"; z: 9 }
     SceneLayer {
         scene: root; name: "limb"; z: 10
@@ -111,13 +105,19 @@ WallpaperScene {
         property real level: root.swell
         fragmentShader: "umbra/reflection.frag.qsb"
     }
-    SceneLayer { scene: root; name: "shores"; z: 19 }
-    SceneLayer { scene: root; name: "headland"; z: 20 }
+    Loader {
+        anchors.fill: parent
+        z: 19
+        active: depth.live
+        sourceComponent: Umbra.Pillars { samples: root.spectrum; waterline: root.waterline }
+    }
+    SceneLayer { scene: root; name: "shores"; z: 20 }
+    SceneLayer { scene: root; name: "headland"; z: 21 }
     // Motes rise from the shores with their bands; the music widget and the lyrics keep the
     // near left bank and the middle of the lake.
     Loader {
         anchors.fill: parent
-        z: 21
+        z: 22
         active: depth.live
         sourceComponent: Lake.Fireflies {
             time: root.t

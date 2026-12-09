@@ -376,7 +376,7 @@ The files in `config/` are copied into the user's XDG configuration tree. Files 
 | `config/quickshell/penumbra/moonwake/{cirrus,foothills,haze,headland,lake,massif,shores,sky-clean,sky}.png` | Moonwake cloud, foothills, haze, headland, lake, massif, shore/reflection, and clean/standard sky layers. |
 | `config/quickshell/penumbra/umbra/{bead,body,corona,foothills,halo,headland,lake,limb,mist,nebula,range,ridge,shores,sky-clean,sky,veil,wisps}.png` | Umbra's diamond ring, moon, corona, foothills, halo, near banks, lake, limb, mist, galaxy, far range, main ridge, shores, clean/standard sky, cloud, and rose streamers. |
 | `config/quickshell/penumbra/umbra/{mote.svg,mote-rose.svg}` | Lavender and rose motes drawn by `Fireflies.qml` in Umbra. |
-| `config/quickshell/penumbra/umbra/Corona.qml` | Umbra's audio aura: corona rays around the eclipse, bass on the equator and treble at the poles. |
+| `config/quickshell/penumbra/umbra/Pillars.qml` | Umbra's spectrum: pillars of light on the far bank, bass to treble from left to right, reflected on the lake. |
 | `config/quickshell/penumbra/solar-corona/{back,front,glow,planet,rim,sky-clean,sky}.png` | Solar Corona rear and foreground layers, glow, planet, rim light, and clean/standard sky. |
 | `config/quickshell/penumbra/starlight/{back,front,glow,planet,rim,sky-clean,sky}.png` | Starlight rear and foreground layers, glow, planet, rim light, and clean/standard sky. |
 | `config/quickshell/penumbra/moonwake/firefly.svg` | Scalable individual firefly artwork used by `Fireflies.qml`. |
