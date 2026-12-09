@@ -126,26 +126,44 @@ def gullies(edge, peak, side, count, reach, colour, opacity, seed):
             x += side * r.uniform(1.2, 4.5)
             y += r.uniform(5, 8)
             pts.append((x, y))
-        out.append(path(poly(pts, False), stroke=colour, stroke_width=f(r.uniform(.8, 1.9)),
-                        opacity=f'{opacity * r.uniform(.5, 1.1):.2f}', stroke_linecap='round'))
+        # Each couloir narrows to nothing downhill rather than stopping on a rounded end.
+        half = r.uniform(.8, 1.9) / 2
+        widths = [half * (1 - (i / (len(pts) - 1)) ** 1.4) + .05 for i in range(len(pts))]
+        outline = [(x - w, y) for (x, y), w in zip(pts, widths)] + [(x + w, y) for (x, y), w in zip(pts[::-1], widths[::-1])]
+        out.append(path(poly(outline), colour, opacity=f'{opacity * r.uniform(.5, 1.1):.2f}'))
     return out
 
 
-def facet(edge, peak, side, reach, drop, seed, wobble=26):
-    """A plane falling away from a summit: the ridge on one side, a ragged fold on the other. Its
-    fill fades out downhill, so it has no lower edge."""
+PEAKS = (712, 1572, 2262)
+
+
+def face(edge, peak, side, spread, drop, seed, wobble=26):
+    """A whole face of a summit: from the ragged arête falling away from PEAK, out along the ridge to
+    the saddle before the next summit (or the edge of the picture), and down to the far bank.
+
+    Its shading fades with height alone, over DROP pixels below the summit, so the only edges it
+    shows are the arête and the skyline. DROP stops at the saddle: neighbouring faces meet where
+    both have faded out. Returns the outline, the summit's height and the drop."""
     r = random.Random(seed)
     bend = fbm(seed + 500, 3)
-    top = [(x, y) for x, y in edge if (x - peak) * side >= 0 and abs(x - peak) <= reach]
+    summit = interp(edge, peak)
+    beyond = [p for p in PEAKS if (p - peak) * side > 0]
+    top = [(x, y) for x, y in edge if (x - peak) * side >= 0]
     if side < 0:
         top.reverse()
+    if beyond:
+        nxt = min(beyond, key=lambda p: abs(p - peak))
+        top = [(x, y) for x, y in top if (nxt - x) * side > 0]
+        top = top[:max(range(len(top)), key=lambda i: top[i][1]) + 1]
+        drop = min(drop, top[-1][1] - summit)
     fold = []
     steps = 28
     for i in range(steps + 1):
         t = i / steps
-        fold.append((peak + side * reach * (.1 * t + .32 * t * t) + wobble * bend(t * 4 + seed) * t + r.uniform(-2.5, 2.5),
-                     interp(edge, peak) + drop * t))
-    return poly(top + fold[::-1])
+        fold.append((peak + side * spread * (.1 * t + .32 * t * t) + wobble * bend(t * 4 + seed) * t + r.uniform(-2.5, 2.5),
+                     summit + drop * t))
+    bottom = WATER + 12
+    return poly(top + [(top[-1][0], bottom), (fold[-1][0], bottom)] + fold[::-1]), summit, drop
 
 
 # ── Geometry ────────────────────────────────────────────────────────────────
@@ -211,10 +229,6 @@ w(f'<radialGradient id="rim" gradientUnits="userSpaceOnUse" cx="{SUN[0]}" cy="{S
 w(f'<radialGradient id="sheen" gradientUnits="userSpaceOnUse" cx="{SUN[0]}" cy="{SUN[1]}" r="1100">'
   '<stop stop-color="#3b2c62" stop-opacity=".9"/><stop offset=".45" stop-color="#271c44" stop-opacity=".5"/>'
   '<stop offset="1" stop-color="#1a1330" stop-opacity="0"/></radialGradient>')
-w('<linearGradient id="lit" x2="0" y2="1"><stop stop-color="#2b2146" stop-opacity=".85"/><stop offset=".55" stop-color="#211934" stop-opacity=".4"/>'
-  '<stop offset="1" stop-color="#1a1429" stop-opacity="0"/></linearGradient>')
-w('<linearGradient id="shade" x2="0" y2="1"><stop stop-color="#040307" stop-opacity=".7"/><stop offset=".6" stop-color="#05040a" stop-opacity=".3"/>'
-  '<stop offset="1" stop-color="#05040a" stop-opacity="0"/></linearGradient>')
 w('<linearGradient id="far" x2="0" y2="1"><stop stop-color="#231938"/><stop offset=".5" stop-color="#1a132b"/><stop offset="1" stop-color="#130e21"/></linearGradient>')
 w('<linearGradient id="ridge" x2="0" y2="1"><stop stop-color="#130f1f"/><stop offset=".55" stop-color="#0e0b18"/><stop offset="1" stop-color="#0b0913"/></linearGradient>')
 w('<linearGradient id="hill" x2="0" y2="1"><stop stop-color="#0b0912"/><stop offset="1" stop-color="#08070e"/></linearGradient>')
@@ -322,17 +336,36 @@ w('</g>')
 # Main ridge: silhouettes, a sheen on the faces turned to the eclipse, rim light, couloirs.
 w('<g id="layer-ridge">')
 w(path(filled(ridge_edge, WATER + 12), 'url(#ridge)'))
-# The eclipse lights the faces turned to it; the others fall into shadow.
-for peak, side, reach, drop, seed, lit in [(712, 1, 230, 300, 1, True), (712, -1, 250, 330, 2, False),
-                                           (712, 1, 120, 170, 7, True), (1572, 1, 170, 230, 3, True),
-                                           (1572, -1, 180, 240, 4, False), (2262, -1, 220, 230, 5, True),
-                                           (2262, 1, 150, 190, 6, False), (2262, -1, 110, 130, 8, True)]:
-    w(path(facet(ridge_edge, peak, side, reach, drop, seed), 'url(#lit)' if lit else 'url(#shade)'))
+# The eclipse lights the faces turned to it; the others fall into shadow. Both fade downhill, and
+# the couloirs scored into each face fade with it.
+faces = [(712, 1, True, 230, 300, 18, 170), (712, -1, False, 250, 330, 22, 210),
+         (1572, 1, True, 170, 230, 12, 130), (1572, -1, False, 180, 240, 14, 150),
+         (2262, -1, True, 220, 230, 16, 180), (2262, 1, False, 150, 190, 10, 130)]
+tones = {True: '<stop stop-color="#2b2146" stop-opacity=".85"/><stop offset=".55" stop-color="#211934" stop-opacity=".4"/>'
+               '<stop offset="1" stop-color="#1a1429" stop-opacity="0"/>',
+         False: '<stop stop-color="#040307" stop-opacity=".7"/><stop offset=".6" stop-color="#05040a" stop-opacity=".3"/>'
+                '<stop offset="1" stop-color="#05040a" stop-opacity="0"/>'}
+outlines = []
+w('<defs>')
+for i, (peak, side, lit, spread, drop, count, reach) in enumerate(faces):
+    outline, summit, drop = face(ridge_edge, peak, side, spread, drop, i + 1)
+    outlines.append(outline)
+    span = f'gradientUnits="userSpaceOnUse" x1="0" y1="{f(summit)}" x2="0" y2="{f(summit + drop)}"'
+    w(f'<linearGradient id="face-{i}" {span}>{tones[lit]}</linearGradient>')
+    w(f'<linearGradient id="face-fade-{i}" {span}><stop stop-color="white"/><stop offset=".5" stop-color="white" stop-opacity=".85"/>'
+      '<stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>')
+    w(f'<mask id="face-mask-{i}" maskUnits="userSpaceOnUse" x="0" y="0" width="{W}" height="{H}">'
+      f'<rect width="{W}" height="{H}" fill="url(#face-fade-{i})"/></mask>')
+w('</defs>')
+for i, outline in enumerate(outlines):
+    w(path(outline, f'url(#face-{i})'))
 w(path(filled(ridge_edge, WATER + 12), 'url(#sheen)', opacity='.55'))
-for peak, side, count, reach, seed in [(712, 1, 18, 170, 11), (712, -1, 22, 210, 12), (1572, 1, 12, 130, 13),
-                                       (1572, -1, 14, 150, 14), (2262, -1, 16, 180, 15), (2262, 1, 10, 130, 16)]:
-    out.extend(gullies(ridge_edge, peak, side, count, reach, '#06050a', .5, seed))
-    out.extend(gullies(ridge_edge, peak, side, count // 2, reach, '#5a4890', .22, seed + 100))
+for i, (peak, side, lit, spread, drop, count, reach) in enumerate(faces):
+    w(f'<g mask="url(#face-mask-{i})">')
+    out.extend(gullies(ridge_edge, peak, side, count, reach, '#06050a', .6, i + 11))
+    # Snow in the couloirs catches the light only on the faces turned to the eclipse.
+    out.extend(gullies(ridge_edge, peak, side, count // 2, reach, '#5a4890', .26 if lit else .1, i + 111))
+    w('</g>')
 w(path(filled(timber, WATER + 12), '#0c0a14'))
 for d in treeline(timber, 6, 15, 0, .9):
     w(path(d, '#0c0a14'))

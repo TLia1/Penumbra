@@ -20,6 +20,8 @@ PACKAGES=(
     qt6ct ttf-jetbrains-mono-nerd inter-font
     # Hardware and services
     networkmanager bluez bluez-utils pipewire-pulse wireplumber brightnessctl playerctl cava
+    # Drives, phones (Android, iPhone) and cameras in the file manager, mounted when plugged in
+    gvfs gvfs-mtp gvfs-afc gvfs-gphoto2 udisks2 python-gobject
     # Notification sounds (Settings → Notifications)
     sound-theme-freedesktop
     # Passwords apps save, unlocked when you sign in

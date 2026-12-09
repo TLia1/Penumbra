@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Mount USB drives, memory cards, phones and cameras when they are plugged in.
+
+penumbra-automount.service runs this for the session. GVfs decides what may be mounted this way
+(Gio.Volume.should_automount): removable media, and phones or cameras in file-transfer mode, but
+never internal disks, which need the administrator password: those wait in the file manager's
+sidebar until clicked. A notification offers to open what was mounted. A drive that needs a
+passphrase is left for the file manager, which asks for it. Settings → Default apps → "Mount drives
+when plugged in" (automount in settings.conf) turns this off; it is read at each plug-in.
+
+  penumbra-automount          run until the session ends
+"""
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+try:
+    import gi
+    gi.require_version('Gio', '2.0')
+    from gi.repository import Gio, GLib
+except (ImportError, ValueError):  # The tests import the rest without PyGObject.
+    Gio = GLib = None
+
+CONFIG = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config')
+SETTINGS = CONFIG / 'penumbra' / 'settings.conf'
+FILES = Path(__file__).with_name('penumbra-files')
+NOTIFICATIONS = ('org.freedesktop.Notifications', '/org/freedesktop/Notifications',
+                 'org.freedesktop.Notifications')
+# GVfs backends for devices that aren't drives: nothing to eject before unplugging them.
+DEVICES = {'mtp', 'gphoto2', 'afc'}
+
+
+def setting(key, text=None):
+    """A value from settings.conf (or TEXT, its contents), or None."""
+    if text is None:
+        try:
+            text = SETTINGS.read_text()
+        except OSError:
+            return None
+    value = None
+    for line in text.splitlines():
+        name, sep, rest = line.partition('=')
+        if sep and name.strip() == key:
+            value = rest.strip()
+    return value
+
+
+def enabled(text=None):
+    return setting('automount', text) != 'off'
+
+
+def wants_mount(volume):
+    """Whether VOLUME (a Gio.Volume) should be mounted now."""
+    return volume.get_mount() is None and volume.can_mount() and volume.should_automount()
+
+
+def message(name, scheme):
+    """(summary, body) for a mounted volume whose files are at a SCHEME:// location."""
+    if scheme in DEVICES:
+        return name, 'Connected: its files are ready to open.'
+    return name, 'Ready to use. Eject it from the file manager before unplugging it.'
+
+
+def locked_message(name):
+    return name, 'This drive is encrypted. Open it from the file manager to type its passphrase.'
+
+
+def failed_message(name, reason):
+    return name, f'Could not be mounted: {reason}'
+
+
+def icon_name(icon):
+    """A themed icon name for the notification, from a Gio.Icon."""
+    names = icon.get_names() if icon is not None and hasattr(icon, 'get_names') else []
+    return names[0] if names else 'drive-removable-media'
+
+
+def launch(argv):
+    """Starts ARGV without waiting for it. GLib reaps it, so this long-running service leaves no
+    zombies behind."""
+    if Gio is not None:
+        Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_SILENCE)
+    else:
+        subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+
+
+def open_folder(uri=None):
+    """Opens URI (or the home folder) in the file manager chosen in Settings → Default apps."""
+    app = setting('file_manager')
+    errors = (OSError, subprocess.SubprocessError) + ((GLib.Error,) if GLib else ())
+    try:
+        if not app:
+            app = subprocess.check_output([str(FILES), '--detect'], text=True, timeout=10).strip()
+        launch([str(FILES), app, *([uri] if uri else [])])
+    except errors as err:
+        print(f'penumbra-automount: cannot open the file manager: {err}', file=sys.stderr)
+
+
+class Notifier:
+    """Notifications with an Open button, through org.freedesktop.Notifications."""
+
+    def __init__(self, bus):
+        self.bus = bus
+        self.targets = {}  # notification id → URI to open (None: the home folder)
+        bus.signal_subscribe(NOTIFICATIONS[0], NOTIFICATIONS[2], 'ActionInvoked', NOTIFICATIONS[1],
+                             None, Gio.DBusSignalFlags.NONE, self.on_action)
+        bus.signal_subscribe(NOTIFICATIONS[0], NOTIFICATIONS[2], 'NotificationClosed',
+                             NOTIFICATIONS[1], None, Gio.DBusSignalFlags.NONE, self.on_closed)
+
+    def notify(self, summary, body, icon, target=None, openable=True):
+        actions = ['default', 'Open', 'open', 'Open'] if openable else []
+        params = GLib.Variant('(susssasa{sv}i)',
+                              ('Penumbra', 0, icon, summary, body, actions, {}, -1))
+
+        def sent(bus, result):
+            try:
+                (number,) = bus.call_finish(result).unpack()
+            except GLib.Error as err:
+                print(f'penumbra-automount: no notification: {err.message}', file=sys.stderr)
+                return
+            if openable:
+                self.targets[number] = target
+
+        self.bus.call(*NOTIFICATIONS, 'Notify', params, GLib.VariantType('(u)'),
+                      Gio.DBusCallFlags.NONE, -1, None, sent)
+
+    def on_action(self, _bus, _sender, _path, _interface, _signal, params):
+        number, action = params.unpack()
+        if number in self.targets and action in ('default', 'open'):
+            open_folder(self.targets.pop(number))
+
+    def on_closed(self, _bus, _sender, _path, _interface, _signal, params):
+        self.targets.pop(params.unpack()[0], None)
+
+
+class Automounter:
+    def __init__(self, notifier):
+        self.notifier = notifier
+        self.monitor = Gio.VolumeMonitor.get()
+        self.monitor.connect('volume-added', lambda _monitor, volume: self.consider(volume))
+        # Already plugged in when the session started: GVfs only marks those it would mount itself.
+        for volume in self.monitor.get_volumes():
+            self.consider(volume, announce=False)
+
+    def consider(self, volume, announce=True):
+        if not enabled() or not wants_mount(volume):
+            return
+        operation = Gio.MountOperation()
+        asked = []
+
+        # No dialog here: an encrypted drive is unlocked from the file manager instead.
+        def decline(operation, *_):
+            asked.append(True)
+            operation.reply(Gio.MountOperationResult.ABORTED)
+        operation.connect('ask-password', decline)
+        operation.connect('ask-question', decline)
+        volume.mount(Gio.MountMountFlags.NONE, operation, None, self.mounted, (announce, asked))
+
+    def mounted(self, volume, result, data):
+        announce, asked = data
+        name, icon = volume.get_name(), icon_name(volume.get_icon())
+        try:
+            volume.mount_finish(result)
+        except GLib.Error as err:
+            if err.matches(Gio.io_error_quark(), Gio.IOErrorEnum.ALREADY_MOUNTED):
+                return
+            print(f'penumbra-automount: cannot mount {name}: {err.message}', file=sys.stderr)
+            if asked:
+                self.notifier.notify(*locked_message(name), icon)
+            elif not err.matches(Gio.io_error_quark(), Gio.IOErrorEnum.FAILED_HANDLED):
+                self.notifier.notify(*failed_message(name, err.message), icon, openable=False)
+            return
+        mount = volume.get_mount()
+        if mount is None or not announce:
+            return
+        root = mount.get_default_location()
+        self.notifier.notify(*message(name, root.get_uri_scheme()), icon, root.get_uri())
+
+
+def main():
+    if Gio is None:
+        sys.exit('penumbra-automount needs PyGObject (the python-gobject package).')
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    Automounter(Notifier(bus))
+    # Nothing to save on the way out: systemd's SIGTERM simply ends it.
+    try:
+        GLib.MainLoop().run()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] in (['-h'], ['--help']):
+        print(__doc__.strip())
+        sys.exit(0)
+    if len(sys.argv) > 1:
+        sys.exit(__doc__.strip())
+    main()

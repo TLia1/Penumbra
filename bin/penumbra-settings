@@ -39,6 +39,7 @@ DEFAULTS = {
     'kb_layout': 'us', 'kb_variant': '', 'kb_options': '', 'scale': 'auto', 'numlock': 'on',
     'shell': 'fish', 'terminal': 'kitty', 'file_manager': 'io.github.TLia1.Pawth',
     'idle_dim': '9.5', 'idle_lock': '10', 'idle_screen_off': '11', 'idle_suspend': '30',
+    'automount': 'on',
 }
 IDLE = re.compile(r'^(never|[0-9]+(\.[0-9]+)?)$')
 
@@ -80,6 +81,9 @@ def problem(key, value):
     elif key == 'numlock':
         if value not in ('on', 'off'):
             return "Num Lock should be 'on' or 'off'."
+    elif key == 'automount':
+        if value not in ('on', 'off'):
+            return "Automount should be 'on' or 'off'."
     elif key == 'shell':
         if value not in ('fish', 'keep'):
             return "Login shell should be 'fish' or 'keep'."

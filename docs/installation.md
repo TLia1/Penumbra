@@ -22,6 +22,7 @@ Before changing anything, the installer shows the settings below and offers to c
 | Display scale | `--scale 1.25` | `auto` |
 | Num Lock at login | `--numlock off` | `on` |
 | Login shell | `--shell keep` | `fish` |
+| Mount drives when plugged in | `--automount off` | `on` |
 
 Command-line options win over the saved file. `-y` uses the saved or detected settings without asking; `./install.sh --help` lists every option. The login screen gets the same keyboard layout as the desktop (through `localectl`, leaving the text console keymap alone).
 

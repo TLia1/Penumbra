@@ -46,6 +46,7 @@ Settings (detected on the first run, then remembered in $SETTINGS_FILE):
   --idle-screen-off MIN
                        Minutes idle before the screens turn off, or never.
   --idle-suspend MIN   Minutes idle before suspending on battery, or never.
+  --automount on|off   Mount USB drives, memory cards and phones when plugged in.
 The shell's Settings pages (Super+,) change all but the login shell, at once.
 
 Other options:
@@ -132,7 +133,7 @@ load_distro() {
 # which the shell's Settings pages use to change them later.
 
 declare -A settings=()
-SETTING_KEYS=(kb_layout kb_variant kb_options scale numlock shell terminal file_manager idle_dim idle_lock idle_screen_off idle_suspend)
+SETTING_KEYS=(kb_layout kb_variant kb_options scale numlock shell terminal file_manager idle_dim idle_lock idle_screen_off idle_suspend automount)
 declare -A SETTING_OPTIONS=(
     [kb_layout]=--layout
     [kb_variant]=--variant
@@ -146,6 +147,7 @@ declare -A SETTING_OPTIONS=(
     [idle_lock]=--idle-lock
     [idle_screen_off]=--idle-screen-off
     [idle_suspend]=--idle-suspend
+    [automount]=--automount
 )
 declare -A SETTING_LABELS=(
     [kb_layout]='Keyboard layout'
@@ -160,6 +162,7 @@ declare -A SETTING_LABELS=(
     [idle_lock]='Lock after (minutes/never)'
     [idle_screen_off]='Screens off after (min/never)'
     [idle_suspend]='Suspend on battery after (min)'
+    [automount]='Mount drives (on/off)'
 )
 
 # option_setting --layout → kb_layout; false for any other option.
@@ -260,6 +263,7 @@ detect_settings() {
     set_default idle_lock 10
     set_default idle_screen_off 11
     set_default idle_suspend 30
+    set_default automount on
 }
 
 # valid_setting KEY VALUE → true if VALUE is acceptable, otherwise explains why.
@@ -275,6 +279,7 @@ valid_setting() {
         kb_options) [[ $value =~ ^[A-Za-z0-9_,:+-]*$ ]] || { warn "Invalid keyboard options '$value'."; return 1; } ;;
         scale) [[ $value =~ ^(auto|[0-9]+(\.[0-9]+)?)$ ]] || { warn "Scale should be 'auto' or a number such as 1.25."; return 1; } ;;
         numlock) [[ $value == on || $value == off ]] || { warn "Num Lock should be 'on' or 'off'."; return 1; } ;;
+        automount) [[ $value == on || $value == off ]] || { warn "Automount should be 'on' or 'off'."; return 1; } ;;
         shell) [[ $value == fish || $value == keep ]] || { warn "Login shell should be 'fish' or 'keep'."; return 1; } ;;
         terminal|file_manager) [[ $value =~ ^[A-Za-z0-9._-]+$ ]] || { warn "Apps are named by their desktop file, such as kitty or org.kde.dolphin."; return 1; } ;;
         idle_*) [[ $value == never || ( $value =~ ^[0-9]+(\.[0-9]+)?$ && ! $value =~ ^0+(\.0+)?$ ) ]] \
@@ -1183,7 +1188,7 @@ uninstall_user() {
     mkdir -p "$BACKUP"
     step 'Removing Penumbra from your account'
     systemctl --user stop penumbra-shell.service penumbra-idle.service penumbra-awww.service \
-        'penumbra-cliphist@*.service' 2>/dev/null || true
+        penumbra-automount.service 'penumbra-cliphist@*.service' 2>/dev/null || true
     undo_runs "$dir" "$HOME" .config .local .gitconfig .mozilla .var
     # The lock screen's link to the current wallpaper, the theme choice, its palette and the colours
     # found in wallpapers, and folders left empty.

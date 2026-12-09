@@ -55,6 +55,7 @@ These executable scripts are installed into `~/.local/bin`. Quickshell calls the
 
 | File | What it does |
 |---|---|
+| `bin/penumbra-automount` | Mounts USB drives, memory cards, phones and cameras when plugged in and offers to open them. |
 | `bin/penumbra-calendar` | Reads local iCalendar (`.ics`) files and returns events for the shell calendar. |
 | `bin/penumbra-cast` | Discovers and casts to Chromecast, Google TV, and DLNA devices; stores cast state outside the shell process. |
 | `bin/penumbra-clipboard` | Shows cliphist clipboard history in a Rofi fallback menu. |
@@ -199,6 +200,7 @@ The files in `config/` are copied into the user's XDG configuration tree. Files 
 | `config/satty/config.toml` | Screenshot annotation UI configuration and generated palette. |
 | `config/starship.toml` | Generated Starship prompt colours and formatting. |
 | `config/swaylock/config` | Fallback lock-screen appearance if the Quickshell lock screen is unavailable. |
+| `config/systemd/user/penumbra-automount.service` | User service that runs `penumbra-automount` for the session. |
 | `config/systemd/user/penumbra-awww.service` | User service that starts the awww wallpaper daemon. |
 | `config/systemd/user/penumbra-cliphist@.service` | On-demand user service template for clipboard history integration. |
 | `config/systemd/user/penumbra-idle.service` | User service for the configured idle/lock/screen-off sequence. |

@@ -6,7 +6,7 @@ import Quickshell.Widgets
 
 // Default apps: the web browser is the XDG default every app asks for (xdg-settings); the file
 // manager and terminal are settings.conf's, for Super+E and Super+Enter, and the file manager also
-// becomes the XDG default for folders.
+// becomes the XDG default for folders. Below them, whether drives are mounted when plugged in.
 ColumnLayout {
     id: root
 
@@ -121,5 +121,14 @@ ColumnLayout {
                 }
             }
         }
+    }
+
+    // penumbra-automount reads it at each plug-in; its notification opens the file manager above.
+    SwitchRow {
+        glyph: "󰕓"
+        title: "Mount drives when plugged in"
+        subtitle: "USB drives, memory cards and phones, with a notification to open them"
+        checked: Config.values.automount !== "off"
+        onToggled: Config.set({ automount: Config.values.automount === "off" ? "on" : "off" })
     }
 }

@@ -26,7 +26,7 @@ pkill -u "$UID" -f '^/usr/lib/(.*/)?polkit-kde-authentication-agent-1' || true
 # The helpers are user services too, so one that dies comes back: swayidle above all, or the
 # screen would stop locking. Older Penumbra versions started them by hand; those go first.
 helpers=(penumbra-shell.service penumbra-awww.service penumbra-idle.service
- penumbra-cliphist@text.service penumbra-cliphist@image.service)
+ penumbra-cliphist@text.service penumbra-cliphist@image.service penumbra-automount.service)
 systemctl --user is-active -q penumbra-awww.service || pkill -u "$UID" -x awww-daemon
 systemctl --user is-active -q penumbra-cliphist@text.service || pkill -u "$UID" -f '^wl-paste --type (text|image) --watch cliphist store'
 systemctl --user reset-failed "${helpers[@]}" penumbra-lock-fallback.service 2>/dev/null
