@@ -68,5 +68,15 @@
       "hue": 305,
       "vividness": 0.38
     }
+  ],
+  "wallpaper-umbra": [
+    {
+      "hue": 297,
+      "vividness": 1.0
+    },
+    {
+      "hue": 340,
+      "vividness": 0.7
+    }
   ]
 }

@@ -5,6 +5,7 @@ Item {
     required property string text
     required property string family
     required property color ink
+    property color shade: "#80372640"
     required property int pixelSize
     implicitHeight: reflection.y + reflection.height
 
@@ -25,7 +26,7 @@ Item {
     Verse {
         id: line
         style: Text.Raised
-        styleColor: "#80372640"
+        styleColor: root.shade
     }
 
     Item {

@@ -118,7 +118,7 @@ class WallpaperAccents(unittest.TestCase):
     def test_built_in_wallpapers(self):
         """Penumbra's wallpapers have hand-picked accents; the first is the picture's own hue."""
         shipped = json.loads((ROOT / 'share/penumbra/wallpaper-colors.json').read_text())
-        self.assertEqual(set(shipped), {'wallpaper', 'wallpaper-dawn', 'wallpaper-eclipse'} | {p['wallpaper'] for p in palette.PRESETS.values()})
+        self.assertEqual(set(shipped), {'wallpaper', 'wallpaper-dawn', 'wallpaper-eclipse', 'wallpaper-umbra'} | {p['wallpaper'] for p in palette.PRESETS.values()})
         for name, accents in shipped.items():
             with self.subTest(name=name):
                 picture = palette.wallpaper_pixels(ROOT / 'assets' / f'{name}-clean.png')

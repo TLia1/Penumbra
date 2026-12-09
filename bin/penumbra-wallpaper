@@ -10,7 +10,7 @@ state="${XDG_STATE_HOME:-$HOME/.local/state}/penumbra/wallpaper"
 folder="$HOME/Pictures/Wallpapers"
 # First frames and PNG copies, named after the md5 of the file's path (the shell finds them the same way).
 cache="$HOME/.cache/penumbra/wallpapers"
-names=(wallpaper-moonwake wallpaper wallpaper-dawn wallpaper-eclipse wallpaper-solar-corona wallpaper-aurora-borealis wallpaper-event-horizon wallpaper-nebula-rose wallpaper-starlight)
+names=(wallpaper-moonwake wallpaper-umbra wallpaper wallpaper-dawn wallpaper-eclipse wallpaper-solar-corona wallpaper-aurora-borealis wallpaper-event-horizon wallpaper-nebula-rose wallpaper-starlight)
 stills='png|jpg|jpeg|webp|bmp'
 moving='gif|mp4|webm|mkv|mov|m4v'
 
@@ -88,6 +88,7 @@ esac
 if [[ ${1:-next} != restore ]]; then
  case $current in
   wallpaper-moonwake) transition+=(--transition-pos 0.724,0.756);;
+  wallpaper-umbra) transition+=(--transition-pos 0.725,0.768);;
   wallpaper-dawn|wallpaper-solar-corona|wallpaper-starlight) transition+=(--transition-pos 0.32,0.37);;
   wallpaper-eclipse|wallpaper-aurora-borealis|wallpaper-event-horizon) transition+=(--transition-pos 0.65,0.63);;
   wallpaper|wallpaper-nebula-rose) transition+=(--transition-pos 0.68,0.51);;

@@ -7,6 +7,12 @@ var scenes = {
         "folder": "moonwake",
         "tint": "#dcc8ed"
     },
+    "wallpaper-umbra": {
+        "title": "Umbra",
+        "scene": "umbra",
+        "folder": "umbra",
+        "tint": "#b69af7"
+    },
     "wallpaper": {
         "title": "Night",
         "scene": "",

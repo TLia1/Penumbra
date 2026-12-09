@@ -168,7 +168,7 @@ Scope {
                         // Nothing for a still or no scene: a video player with no video would
                         // still load FFmpeg and wake the GPUs' video decoders.
                         active: root.fade > 0
-                        sourceComponent: ({ "moonwake": moonwake, "dawn": dawn, "eclipse": eclipse })[Ui.wallpaperScenes[root.scene]?.scene]
+                        sourceComponent: ({ "moonwake": moonwake, "umbra": umbra, "dawn": dawn, "eclipse": eclipse })[Ui.wallpaperScenes[root.scene]?.scene]
                             ?? ({ "gif": gif, "video": video })[Ui.wallpaperKind(root.scene)] ?? (root.customDepth ? depth : null)
 
                         Component {
@@ -197,6 +197,15 @@ Scope {
                         Component {
                             id: moonwake
                             MoonwakeScene {
+                                desktop: true
+                                running: window.running
+                                auraRunning: window.auraRunning
+                                pixelScale: Math.max(window.width / width, window.height / height) * window.devicePixelRatio
+                            }
+                        }
+                        Component {
+                            id: umbra
+                            UmbraScene {
                                 desktop: true
                                 running: window.running
                                 auraRunning: window.auraRunning

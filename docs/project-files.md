@@ -40,7 +40,8 @@ Penumbra is a Wayland desktop bundle for Arch Linux and derivatives. MangoWM man
 | `tools/build-cursors.py` | Turns the authored cursor SVGs into the installed Xcursor theme and its standard cursor names. |
 | `tools/build-palette.py` | Renders `palette/palette.toml` into the checked-in colour files and app themes. |
 | `tools/build-shaders.py` | Compiles the GLSL fragment shader sources into Qt `.qsb` shader binaries used by Quickshell. |
-| `tools/build-wallpapers.py` | Converts wallpaper SVGs to PNGs and generates the transparent scene layers and placement data used for animated wallpapers. |
+| `tools/build-wallpapers.py` | Converts wallpaper SVGs to PNGs and generates the transparent scene layers and placement data used for animated wallpapers; name wallpapers to rebuild only those. |
+| `tools/draw-umbra.py` | Generates `assets/wallpaper-umbra.svg` (ridges, trees and ripples from seeded noise); edit it rather than the SVG. |
 | `tools/install-arch.sh` | Interactive fresh-install script for a UEFI-booted Arch ISO. It partitions and formats the selected disk after confirmation, installs Arch and Penumbra, and is tested separately from the normal desktop installer. |
 | `tools/install-boot.py` | Applies and restores optional boot themes through guarded, backed-up transactions; it does not install bootloaders or write boot sectors. |
 | `tools/install-neovim.sh` | Installs only the Neovim configuration and backs up any configuration it replaces. |
@@ -333,8 +334,9 @@ The files in `config/` are copied into the user's XDG configuration tree. Files 
 | `DawnScene.qml` | Animates the Dawn scene's stars, planet glow/rim, moonlet, and meteor. |
 | `EclipseScene.qml` | Animates the Eclipse scene's corona, aurora, moons, nebula, stars, and meteor. |
 | `MoonwakeScene.qml` | Animates the Moonwake lake, mountain layers, reflections, audio spectrum, and fireflies. |
-| `MoonwakeLyrics.qml` | Renders reflected lyric lettering as ripples over the Moonwake scene. |
-| `Fireflies.qml` | Moonwake fireflies that move between authored perches. |
+| `UmbraScene.qml` | Animates the Umbra eclipse, corona, lake, mist, reflections, corona spectrum, and motes. |
+| `MoonwakeLyrics.qml` | Renders reflected lyric lettering as ripples over the Moonwake and Umbra lakes. |
+| `Fireflies.qml` | Moonwake fireflies (and Umbra's motes) that move between authored perches. |
 | `Spectrum.qml` | Moonwake audio spectrum bars positioned within the lake scene. |
 | `Stars.qml` | Individual twinkling and glinting stars used by wallpaper scenes. |
 | `Meteor.qml` | Occasional shooting star across a scene. |
@@ -363,12 +365,16 @@ The files in `config/` are copied into the user's XDG configuration tree. Files 
 | `config/quickshell/penumbra/shaders/glass-edge.frag` | GLSL source for bar glass-edge highlights; `glass-edge.frag.qsb` is the compiled Qt form. |
 | `config/quickshell/penumbra/eclipse/aurora.frag` | GLSL source for the animated Eclipse aurora; `aurora.frag.qsb` is its compiled Qt form. |
 | `config/quickshell/penumbra/moonwake/reflection.frag` | GLSL source for Moonwake water reflections; `reflection.frag.qsb` is its compiled Qt form. |
-| `config/quickshell/penumbra/{aurora-borealis,dawn,eclipse,event-horizon,moonwake,solar-corona,starlight}/layers.js` | Generated scene geometry and layer placement derived from the matching `assets/wallpaper-<scene>.svg`. |
+| `config/quickshell/penumbra/umbra/reflection.frag` | GLSL source for the corona's lane of light on Umbra's lake, which swells with the bass; `reflection.frag.qsb` is its compiled Qt form. |
+| `config/quickshell/penumbra/{aurora-borealis,dawn,eclipse,event-horizon,moonwake,solar-corona,starlight,umbra}/layers.js` | Generated scene geometry and layer placement derived from the matching `assets/wallpaper-<scene>.svg`. |
 | `config/quickshell/penumbra/aurora-borealis/{air,bead,body,corona,halo,limb,near,nebula,orbits,sky-clean,sky,wisps,world}.png` | Transparent cropped layers of the Aurora Borealis artwork: atmosphere, bright bead, world/body, corona, halo, limb, near layer, nebula, orbital paths, clean/standard sky, wisps, and world. |
 | `config/quickshell/penumbra/dawn/{back,front,glow,planet,rim,sky-clean,sky}.png` | Dawn scene's rear and foreground layers, glow, planet, rim light, and clean/standard sky. |
 | `config/quickshell/penumbra/eclipse/{air,bead,body,corona,halo,limb,near,nebula,orbits,sky-clean,sky,wisps,world}.png` | Eclipse scene's atmosphere, bead, world/body, corona, halo, limb, near layer, nebula, orbits, clean/standard sky, wisps, and world layers. |
 | `config/quickshell/penumbra/event-horizon/{air,bead,body,corona,halo,limb,near,nebula,orbits,sky-clean,sky,wisps,world}.png` | Event Horizon scene's atmosphere, bead, body, corona, halo, limb, near layer, nebula, orbits, clean/standard sky, wisps, and world layers. |
 | `config/quickshell/penumbra/moonwake/{cirrus,foothills,haze,headland,lake,massif,shores,sky-clean,sky}.png` | Moonwake cloud, foothills, haze, headland, lake, massif, shore/reflection, and clean/standard sky layers. |
+| `config/quickshell/penumbra/umbra/{bead,body,corona,foothills,halo,headland,lake,limb,mist,nebula,range,ridge,shores,sky-clean,sky,veil,wisps}.png` | Umbra's diamond ring, moon, corona, foothills, halo, near banks, lake, limb, mist, galaxy, far range, main ridge, shores, clean/standard sky, cloud, and rose streamers. |
+| `config/quickshell/penumbra/umbra/{mote.svg,mote-rose.svg}` | Lavender and rose motes drawn by `Fireflies.qml` in Umbra. |
+| `config/quickshell/penumbra/umbra/Corona.qml` | Umbra's audio aura: corona rays around the eclipse, bass on the equator and treble at the poles. |
 | `config/quickshell/penumbra/solar-corona/{back,front,glow,planet,rim,sky-clean,sky}.png` | Solar Corona rear and foreground layers, glow, planet, rim light, and clean/standard sky. |
 | `config/quickshell/penumbra/starlight/{back,front,glow,planet,rim,sky-clean,sky}.png` | Starlight rear and foreground layers, glow, planet, rim light, and clean/standard sky. |
 | `config/quickshell/penumbra/moonwake/firefly.svg` | Scalable individual firefly artwork used by `Fireflies.qml`. |
@@ -389,7 +395,7 @@ The files in `config/` are copied into the user's XDG configuration tree. Files 
 
 ### Wallpaper source artwork (`assets/`)
 
-For the base scene, `assets/wallpaper.svg` and `assets/wallpaper-clean.svg` are editable vector sources; `assets/wallpaper.png` and `assets/wallpaper-clean.png` are their rendered stills. The same four-file pattern applies to each named scene slug `aurora-borealis`, `dawn`, `eclipse`, `event-horizon`, `moonwake`, `nebula-rose`, `solar-corona`, and `starlight`, with names `wallpaper-<slug>.svg`, `wallpaper-<slug>-clean.svg`, and the matching `.png` files. The `-clean` artwork omits the overlaid wordmark and is used where text-free art is needed, including the lock/greeter view.
+For the base scene, `assets/wallpaper.svg` and `assets/wallpaper-clean.svg` are editable vector sources; `assets/wallpaper.png` and `assets/wallpaper-clean.png` are their rendered stills. The same four-file pattern applies to each named scene slug `aurora-borealis`, `dawn`, `eclipse`, `event-horizon`, `moonwake`, `nebula-rose`, `solar-corona`, `starlight`, and `umbra`, with names `wallpaper-<slug>.svg`, `wallpaper-<slug>-clean.svg`, and the matching `.png` files. The `-clean` artwork omits the overlaid wordmark and is used where text-free art is needed, including the lock/greeter view.
 
 ### Authored cursor vectors (`assets/cursors/`)
 

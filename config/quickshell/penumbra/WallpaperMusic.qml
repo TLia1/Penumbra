@@ -6,11 +6,17 @@ Item {
     required property var player
     required property var scene
     required property string lyric
-    readonly property bool lake: scene?.scene === "moonwake"
+    // Moonwake and Umbra set the player on the near shore and the lyrics on the water.
+    readonly property bool moonwake: scene?.scene === "moonwake"
+    readonly property bool umbra: scene?.scene === "umbra"
+    readonly property bool lake: moonwake || umbra
+    // The far bank, in scene units (tools/draw-umbra.py, Moonwake's source art).
+    readonly property real waterline: umbra ? 1000 : 985.6
     readonly property bool east: scene?.scene === "dawn"
     readonly property bool paleSky: scene?.folder === "starlight"
-    readonly property color ink: paleSky ? "#302541" : lake ? "#faeee8" : "#f3edf9"
-    readonly property color tint: lake ? "#edd4c6" : scene?.tint ?? "#c8adf1"
+    readonly property color ink: paleSky ? "#302541" : moonwake ? "#faeee8" : umbra ? "#efe7fc" : "#f3edf9"
+    readonly property color tint: moonwake ? "#edd4c6" : scene?.tint ?? "#c8adf1"
+    readonly property color shade: umbra ? "#66040309" : "#55322645"
     readonly property real inset: Math.min(100, parent.width * 0.064)
     readonly property real duration: Media.duration(player)
     readonly property bool timed: duration > 0 && !!player?.positionSupported
@@ -34,7 +40,7 @@ Item {
         font.family: Theme.sans
         font.pixelSize: Theme.textBody
         style: Text.Raised
-        styleColor: "#55322645"
+        styleColor: root.shade
     }
 
     // Portrait crops bring the bright middle of the lake directly behind the lettering.
@@ -118,8 +124,8 @@ Item {
                     Gradient {
                         id: moonlight
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: "#bba1c9" }
-                        GradientStop { position: 1; color: "#ffe3c8" }
+                        GradientStop { position: 0; color: root.umbra ? "#7c5bc4" : "#bba1c9" }
+                        GradientStop { position: 1; color: root.umbra ? "#efe4ff" : "#ffe3c8" }
                     }
                 }
                 Rectangle {
@@ -219,13 +225,14 @@ Item {
             Math.max(Math.min(280 * Theme.textScale, screenWidth * 0.4), screenWidth - 2 * leftBank)))
         x: Math.max(leftBank, (screenWidth - width) / 2) - root.x
         // The art uses a centered cover crop. Follow its waterline even on ultrawide outputs.
-        readonly property real waterline: screenHeight / 2 + (985.6 - 800) * Math.max(screenWidth / 2560, screenHeight / 1600)
+        readonly property real waterline: screenHeight / 2 + (root.waterline - 800) * Math.max(screenWidth / 2560, screenHeight / 1600)
         readonly property real nearBank: root.stacked ? root.y : screenHeight
         y: waterline + (nearBank - waterline) * 0.45 - height / 2 - root.y - 20
         sourceComponent: MoonwakeLyrics {
             text: root.lyric
             family: title.font.family
             ink: root.ink
+            shade: root.umbra ? "#99040309" : "#80372640"
             pixelSize: Math.round(Math.min(30, Math.max(18, lakeVerse.screenWidth * 0.016)) * Theme.textScale)
         }
     }

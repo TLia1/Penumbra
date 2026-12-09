@@ -30,10 +30,18 @@ Rectangle {
         // Not before the surface has a size: the scene decodes its layers for it.
         active: surface.width > 0 && !!Ui.wallpaperScenes[Ui.wallpaper]?.scene
         scale: item ? Math.max(surface.width / item.width, surface.height / item.height) : 1
-        sourceComponent: ({ "moonwake": moonwake, "dawn": dawn, "eclipse": eclipse })[Ui.wallpaperScenes[Ui.wallpaper]?.scene] ?? null
+        sourceComponent: ({ "moonwake": moonwake, "umbra": umbra, "dawn": dawn, "eclipse": eclipse })[Ui.wallpaperScenes[Ui.wallpaper]?.scene] ?? null
         Component {
             id: moonwake
             MoonwakeScene {
+                clean: true
+                running: Settings.animatedWallpapers && !Theme.reducedMotion
+                pixelScale: Math.max(surface.width / width, surface.height / height) * surface.pixelRatio
+            }
+        }
+        Component {
+            id: umbra
+            UmbraScene {
                 clean: true
                 running: Settings.animatedWallpapers && !Theme.reducedMotion
                 pixelScale: Math.max(surface.width / width, surface.height / height) * surface.pixelRatio

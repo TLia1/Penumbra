@@ -127,7 +127,8 @@ bar to seek when the player supports it. [Preview all four wallpapers](../previe
 On Moonwake, the cover and track title sit together on the near shore. A small diamond
 marks the elapsed time on a moonlit seek line. Click anywhere along the line to seek.
 Lyrics appear in the middle of the lake in italic serif type, with a rippled reflection beneath them.
-[See the Moonwake player](../previews/moonwake-music.webp)
+[See the Moonwake player](../previews/moonwake-music.webp) Umbra lays out its player and lyrics the
+same way, in lavender on its darker water.
 
 Each monitor keeps its bar capsule while a media player is available, including when playback
 is paused. The wallpaper player stays on the desktop behind menus and floating windows. It hides

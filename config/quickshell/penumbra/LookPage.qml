@@ -808,7 +808,7 @@ ColumnLayout {
             }
             SwitchRow {
                 title: "Audio aura"
-                subtitle: "Lakeside spectrum bars in Moonwake, a ring in Dawn and an aurora in Eclipse"
+                subtitle: "Lakeside spectrum bars in Moonwake, a flaring corona in Umbra, a ring in Dawn and an aurora in Eclipse"
                 glyph: "󰝚"
                 checked: Settings.desktopAura
                 onToggled: Settings.desktopAura = !Settings.desktopAura
@@ -817,7 +817,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.leftMargin: 10
                 Layout.rightMargin: 10
-                text: "Choose Moonwake, Dawn or Eclipse in Wallpaper. The aura remains active on battery; it rests when hidden or reduced motion is on."
+                text: "Choose Moonwake, Umbra, Dawn or Eclipse in Wallpaper. The aura remains active on battery; it rests when hidden or reduced motion is on."
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.textSmall
                 color: Theme.dim

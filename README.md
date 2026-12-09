@@ -42,6 +42,8 @@ Log out, choose **Mango** on the login screen, and sign in. **Super** is usually
 
 Moonwake, the default wallpaper, places the depth clock between mountain peaks. Fourteen bars of light rise from the far shore, each following a different frequency band. [See it in motion](previews/moonwake.webp)
 
+Umbra is its darker twin, in Penumbra's own near-black and lavender: a total eclipse over a black alpine lake, whose corona flares with the music.
+
 To change the colours and wallpaper together, open **Settings → Look → Curated palettes**. **Apply signature layout** restores the floating capsules and numbered workspaces shown above while keeping your palette and text size.
 
 ## Guides

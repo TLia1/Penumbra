@@ -54,6 +54,24 @@ class Artwork(unittest.TestCase):
                     self.assertEqual(png_size(shell / meta['folder'] / (layer['name'] + '.png')),
                                      (layer['width'], layer['height']))
 
+    def test_every_scene_is_registered_and_built(self):
+        shell = ROOT / 'config/quickshell/penumbra'
+        scenes = json.loads((shell / 'wallpapers.js').read_text().split('var scenes = ', 1)[1].rstrip(';\n'))
+        names = re.search(r'^names=\((.*)\)$', (ROOT / 'bin/penumbra-wallpaper').read_text(), re.M)[1].split()
+        self.assertEqual(sorted(names), sorted(scenes))
+        accents = json.loads((ROOT / 'share/penumbra/wallpaper-colors.json').read_text())
+        for name, meta in scenes.items():
+            with self.subTest(wallpaper=name):
+                self.assertTrue(accents.get(name), 'needs hand-picked accents in wallpaper-colors.json')
+                for suffix in ['', '-clean']:
+                    self.assertEqual(png_size(ROOT / 'assets' / (name + suffix + '.png')), (2560, 1600))
+                if not meta['folder']:
+                    continue
+                text = (shell / meta['folder'] / 'layers.js').read_text()
+                for layer in json.loads(re.search(r'var layers = (.*);', text)[1]):
+                    self.assertEqual(png_size(shell / meta['folder'] / (layer['name'] + '.png')),
+                                     (layer['width'], layer['height']))
+
     def test_starlight_is_a_light_scene(self):
         path = ROOT / 'assets/wallpaper-starlight-clean.png'
         if Image is not None:
