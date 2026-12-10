@@ -228,6 +228,33 @@ partition_disk
         self.assertNotIn('archisodevice', result.stdout)
         self.assertNotIn('root=/dev/', result.stdout)
 
+    def test_catnip_config_is_valid_toml_with_splash_and_console(self):
+        import tomllib
+        result = bash('catnip_config 1234-abcd')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = tomllib.loads(result.stdout)
+        self.assertEqual(config['display']['theme'], 'penumbra')
+        main, console = config['entry']
+        self.assertEqual(main['options'], 'root=UUID=1234-abcd rw quiet splash')
+        self.assertEqual(main['kernel'], '/vmlinuz-linux')
+        self.assertEqual(console['parent'], 'arch')
+        self.assertIn('systemd.unit=multi-user.target', console['options'])
+        self.assertNotIn('splash', console['options'])
+        self.assertTrue(result.stdout.isascii(), 'Use firmware-safe menu labels')
+        self.assertTrue((ROOT / 'boot/catnip/theme.toml').is_file())
+        self.assertTrue((ROOT / 'boot/catnip/icons/arch.png').is_file())
+
+    def test_bootloader_choice(self):
+        for answer, loader, path in (('\n', 'refind', r'\EFI\refind\refind_x64.efi'),
+                                     ('1\n', 'refind', r'\EFI\refind\refind_x64.efi'),
+                                     ('x\n2\n', 'catnip', r'\EFI\catnip\catnipx64.efi')):
+            with self.subTest(answer=answer):
+                result = bash('select_bootloader; printf "\\n%s|%s\\n" "$BOOTLOADER" "$(bootloader_path)"', stdin=answer)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines()[-1], f'{loader}|{path}')
+        result = bash('select_bootloader', stdin='')
+        self.assertNotEqual(result.returncode, 0)
+
     def test_manual_entry_icons_resolve_from_esp_root_for_both_loaders(self):
         for efi_dir in ('/EFI/refind', '/EFI/BOOT'):
             with self.subTest(efi_dir=efi_dir), tempfile.TemporaryDirectory() as directory:

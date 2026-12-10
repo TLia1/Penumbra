@@ -19,8 +19,8 @@ The resulting GPT layout is:
 | Root | Remaining space; at least 32 GiB | ext4 | `/` |
 
 It installs the standard `linux` kernel, firmware, CPU microcode, NetworkManager,
-detected GPU drivers, multilib, rEFInd, Plymouth, Pawth and
-Penumbra. SDDM and the network/audio services are enabled for the next boot.
+detected GPU drivers, multilib, a boot loader (rEFInd or Catnip, asked before
+erasure), Plymouth, Pawth and Penumbra. SDDM and the network/audio services are enabled for the next boot.
 Pawth builds as the new user; root installs its dependencies and resulting
 package. Choosing **no sudo** never grants that user temporary sudo privileges.
 
@@ -94,10 +94,15 @@ signature. GitHub is the source of trust for both projects. You can review the
 recipe and installer before confirming disk erasure.
 
 Use `--pawth-ref REF` to select another published Pawth branch, tag or commit.
+If you choose Catnip, it is cloned from **<https://github.com/TLia1/Catnip>**
+(branch `main`, or `--catnip-ref REF`) before erasure, and the target builds its
+`packaging/aur/catnip-git` recipe from that **same commit**: the build copy's
+`source` points at the fetched clone. The recipe is offered for review with the
+others.
 Source commits are recorded in `/root/penumbra-install/sources.txt` on the target.
 The Penumbra checkout remains at `~/Penumbra` for source upgrades. The initial
 Arch packages are in `~/.cache/penumbra-packages` and Pawth's build files are in
-`~/.cache/pawth-build`. See the [release guide](releases.md) for later upgrades and rollback.
+`~/.cache/pawth-build` (Catnip's, when chosen, in `~/.cache/catnip-build`). See the [release guide](releases.md) for later upgrades and rollback.
 
 ## Put the script in your Arch ISO
 
@@ -153,7 +158,20 @@ See also [mkarchiso](https://man.archlinux.org/man/mkarchiso.1).
 
 ## Boot setup
 
-The EFI partition holds `vmlinuz-linux` and `initramfs-linux.img`. rEFInd has
+Before erasure, the installer asks which boot loader to install:
+
+| Choice | What it installs |
+|---|---|
+| **1) rEFInd** (default) | The `refind` package, as described below. |
+| **2) Catnip** | [Catnip](https://github.com/TLia1/Catnip), built from source as the new user. It needs `rustup`, which downloads Catnip's pinned Rust toolchain and its UEFI target (allow extra time and about 1.5 GiB); Pawth then builds with rustup's stable toolchain instead of Arch's `rust` package, which conflicts with `rustup`. |
+
+The EFI partition holds `vmlinuz-linux` and `initramfs-linux.img` either way, and
+both loaders get the Penumbra theme, a graphical entry with `splash` and a console
+recovery entry using the **installed root's UUID**.
+
+### rEFInd
+
+rEFInd has
 explicit graphical and console-recovery entries using the **installed root's
 UUID**, plus the Penumbra theme. Its main binary is
 `/boot/EFI/refind/refind_x64.efi`; a separate fallback copy lives at
@@ -167,12 +185,24 @@ for the main and fallback copies. Menu labels use ASCII for rEFInd's built-in
 font. The relative paths inside the shared theme remain relative to rEFInd's
 directory. See [rEFInd's manual stanza documentation](https://www.rodsbooks.com/refind/configfile.html#stanzas).
 
+### Catnip
+
+`catnipctl install --no-nvram --removable` copies Catnip to
+`/boot/EFI/catnip/catnipx64.efi` and to the fallback path
+`/boot/EFI/BOOT/BOOTX64.EFI`, along with Catnip's bundled themes. Penumbra's theme
+goes to `/boot/EFI/catnip/themes/penumbra/`, and the installer writes
+`/boot/EFI/catnip/catnip.toml`, which selects it with `display.theme = "penumbra"`, sets the
+two entries (the console one is a sub-entry of the main one), and hides the
+fallback copy from the menu. `catnipctl check` then reports any problem.
+The NVRAM entry is "Penumbra (Catnip)". The package's pacman hook keeps the ESP
+copy up to date when you rebuild Catnip; see Catnip's `docs/installing.md`.
+
 ### Plymouth
 
 Plymouth uses Penumbra's theme and a `systemd` mkinitcpio configuration with
 `plymouth`, `microcode` and `kms` hooks. `mkinitcpio -P` regenerates the initramfs;
 the installer checks that it contains the theme. CPU microcode is included in
-the initramfs, so the rEFInd entries do not need a separate microcode image.
+the initramfs, so the boot entries do not need a separate microcode image.
 See [Plymouth](https://wiki.archlinux.org/title/Plymouth) and
 [microcode](https://wiki.archlinux.org/title/Microcode).
 

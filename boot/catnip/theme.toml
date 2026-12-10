@@ -1,0 +1,190 @@
+# Penumbra for Catnip: the OS icons in a glass dock at the centre of the screen,
+# the selected title under them, and firmware setup, reboot and shut down in a
+# capsule below; a ringed planet in the sky and the limb of a nearer one under
+# the countdown. The dock, the titles and the capsule are anchored to the
+# centre, so they stay together on any screen; the planet keeps clear of them
+# from 1366x768 up.
+# Installed to /EFI/catnip/themes/penumbra/ by tools/install-boot.py; artwork from
+# tools/build-boot-assets.py. Colours follow palette/palette.toml.
+
+[theme]
+name = "Penumbra"
+format = 1
+author = "Penumbra"
+description = "A quieter orbit."
+license = "GPL-3.0-or-later"
+
+[palette]
+bg = "#07070b"             # shade: the backdrop the artwork fades to
+bg_top = "#0d0a12"         # base
+surface = "#100d18e6"      # panels: the editor, the log, dialogs
+border = "#33263f"
+text = "#e9e1f5"
+strong = "#faf5ff"
+subtle = "#aa9cbd"
+muted = "#8f809f"
+dim = "#71637f"
+accent = "#b69af7"
+on_accent = "#100b1b"
+name = "#9ccbd2"           # parameter names in the editor
+warning = "#e5c89a"
+error = "#ef8fa4"
+good = "#a5ccb3"
+glass = "#0f0b17b8"        # the dock and the tools capsule
+rim = "#ffffff14"          # their edge
+
+[background]
+color = "$bg"
+image = "background.png"
+fit = "cover"
+
+[fonts]
+body = { file = "@sans", size = 17 }
+bold = { file = "@sans-bold", size = 17 }
+title = { file = "@sans-bold", size = 26 }
+small = { file = "@sans", size = 14 }
+mono = { file = "@mono", size = 15 }
+brand = { file = "@sans-bold", size = 13 }
+tagline = { file = "@sans", size = 10 }
+badge = { file = "@sans-bold", size = 11 }
+
+# The wordmark, as on the desktop wallpaper.
+[[widget]]
+type = "rect"
+fill = "$accent/85"
+anchor = "top-left"
+offset = [56, 50]
+size = [34, 2]
+
+[[widget]]
+type = "label"
+text = "P E N U M B R A"
+font = "brand"
+color = "$subtle"
+anchor = "top-left"
+offset = [56, 62]
+
+[[widget]]
+type = "label"
+text = "A  QUIETER  ORBIT."
+font = "tagline"
+color = "$dim"
+anchor = "top-left"
+offset = [56, 86]
+
+# Problems with the configuration, the entries or the theme.
+[[widget]]
+type = "message"
+anchor = "top"
+offset = [0, 40]
+size = ["auto", "auto"]
+max_width = "100% - 560"   # clear of the wordmark
+background = "$surface"
+
+# The dock: one row, as wide as the entries; more than fit scroll.
+[[widget]]
+type = "menu"
+source = "entries"
+style = "grid"
+anchor = "center"
+offset = [0, -52]
+size = ["auto", "auto"]
+max_width = "100% - 96"
+max_height = 152           # one row of tiles and the padding
+columns = "auto"
+background = "$glass"
+border = { width = 1, color = "$rim", radius = 34 }
+padding = 14
+[widget.item]
+width = 124
+height = 124
+icon_size = 92
+label = "hidden"
+spacing = 10
+padding = 16
+[widget.item.normal]
+icon_scale = 0.8
+[widget.item.selected]
+background = { linear = ["$accent/26", "$accent/10"], angle = 90 }
+border = { width = 1, color = "$accent/55", radius = 24 }
+icon_scale = 1.0
+[widget.item.disabled]
+icon_scale = 0.66
+[widget.badge]
+font = "badge"
+text = "$on_accent"
+background = "$warning"
+
+[[widget]]
+type = "label"
+text = "{selected.title}"
+font = "title"
+color = "$strong"
+align = "center"
+anchor = "center"
+offset = [0, 66]
+size = ["100% - 96", "auto"]
+
+[[widget]]
+type = "label"
+text = "{selected.subtitle}"
+font = "small"
+color = "$muted"
+align = "center"
+anchor = "center"
+offset = [0, 96]
+size = ["100% - 96", "auto"]
+
+# Firmware setup, reboot, shut down.
+[[widget]]
+type = "menu"
+source = "tools"
+style = "grid"
+anchor = "center"
+offset = [0, 162]
+size = ["auto", "auto"]
+background = "$glass"
+border = { width = 1, color = "$rim", radius = 30 }
+padding = 6
+[widget.item]
+width = 52
+height = 52
+icon_size = 30
+label = "hidden"
+spacing = 6
+[widget.item.normal]
+icon_scale = 0.86
+[widget.item.selected]
+background = "$accent/24"
+border = { width = 1, color = "$accent/55", radius = 26 }
+icon_scale = 1.0
+
+# On the near planet, under its lit limb.
+[[widget]]
+type = "countdown"
+format = "Booting {default.title} in {seconds} s"
+font = "small"
+color = "$subtle"
+align = "center"
+anchor = "bottom"
+offset = [0, -76]
+size = [420, "auto"]
+bar = { height = 2, color = "$accent", track = "$border/70", radius = 1 }
+
+[[widget]]
+type = "hints"
+font = "small"
+color = "$dim"
+align = "center"
+separator = "   ·   "
+anchor = "bottom"
+offset = [0, -36]
+size = ["100% - 96", "auto"]
+
+[[widget]]
+type = "snapshots"
+style = "overlay"
+background = "$surface"
+border = { width = 1, color = "$accent/30", radius = 18 }
+row.selected = { background = "$accent", text = "$on_accent" }
+row.disabled = { text = "$dim" }

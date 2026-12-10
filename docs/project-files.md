@@ -21,7 +21,7 @@ Penumbra is a Wayland desktop bundle for Arch Linux and derivatives. MangoWM man
 |---|---|
 | `docs/archiso.md` | The interactive Arch ISO installer, disk layout, prompts, resulting services, and scope limits. |
 | `docs/appearance.md` | Curated and custom palettes, wallpapers, app colours, cursor themes, and appearance commands. |
-| `docs/boot-themes.md` | Optional GRUB, Limine, rEFInd, and Plymouth integration, supported system layouts, and backup recovery. |
+| `docs/boot-themes.md` | Optional GRUB, Limine, rEFInd, Catnip, and Plymouth integration, supported system layouts, and backup recovery. |
 | `docs/desktop.md` | Desktop shortcuts and how to use shell panels, displays, workspaces, capture, casting, and system controls. |
 | `docs/installation.md` | Installer options and settings, personal override files, backup contents, rollback, and uninstall. |
 | `docs/maintenance.md` | Routine maintenance commands, generated-file rebuilds, tests, logs, IPC, and preview tools. |
@@ -36,7 +36,7 @@ Penumbra is a Wayland desktop bundle for Arch Linux and derivatives. MangoWM man
 | File | What it does |
 |---|---|
 | `tools/build-arch-packages.sh` | Builds the four Arch packages from the current source checkout, including local changes. |
-| `tools/build-boot-assets.py` | Renders the source boot artwork into GRUB, Limine, rEFInd, and Plymouth assets. |
+| `tools/build-boot-assets.py` | Renders the source boot artwork into GRUB, Limine, rEFInd, Catnip, and Plymouth assets. |
 | `tools/build-cursors.py` | Turns the authored cursor SVGs into the installed Xcursor theme and its standard cursor names. |
 | `tools/build-palette.py` | Renders `palette/palette.toml` into the checked-in colour files and app themes. |
 | `tools/build-shaders.py` | Compiles the GLSL fragment shader sources into Qt `.qsb` shader binaries used by Quickshell. |

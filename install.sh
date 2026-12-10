@@ -24,7 +24,7 @@ Parts (default: all of them):
   --user-only          Only copy your configuration; no sudo, no packages.
   --system-only        Only the system part: packages, login screen, services.
                        Needs root; normally started by the full install.
-  --boot-only          Only the optional GRUB, Limine and Plymouth themes.
+  --boot-only          Only the optional GRUB, Limine, rEFInd, Catnip and Plymouth themes.
   --uninstall          Undo every Penumbra install: put back the files each run
                        replaced and remove the ones it added. Packages stay.
                        With --user-only, only your account's files.

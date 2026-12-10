@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Opt-in boot themes. Never installs GRUB, Limine or rEFInd, or writes boot sectors/EFI entries."""
+"""Opt-in boot themes. Never installs GRUB, Limine, rEFInd or Catnip, or writes boot sectors/EFI entries."""
 import argparse
+import copy
 import datetime
 import fcntl
 import json
@@ -12,6 +13,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKUPS = Path('/var/lib/penumbra/boot-backups')
@@ -632,6 +634,201 @@ def apply_refind(config):
     print('Penumbra rEFInd theme applied. Entries, timeout and scanning settings were preserved.')
 
 
+CATNIP_THEME = 'penumbra'
+CATNIP_LOADER = 'EFI/catnip/catnipx64.efi'
+PLYMOUTH_OFF = ('plymouth.enable=0', 'rd.plymouth=0', 'nosplash')
+
+
+def catnip_config():
+    """catnip.toml beside the one Catnip on the mounted boot volumes (it may not exist yet), else None."""
+    if not shutil.which('findmnt') or not Path('/sys/firmware/efi').exists():
+        return None
+    found = []
+    for volume in boot_volumes():
+        path = volume / CATNIP_LOADER
+        if path.is_file() and not any(os.path.samefile(path, other) for other in found):
+            found.append(path)
+    if len(found) > 1:
+        print('Several EFI/catnip/catnipx64.efi found; which one boots needs manual review: '
+              + ', '.join(map(str, found)))
+    if len(found) != 1:
+        return None
+    config = found[0].parent / 'catnip.toml'
+    return None if config.is_symlink() else config
+
+
+def catnip_detected():
+    """Return the catnip.toml of a confirmed Catnip boot, else None."""
+    # Catnip sets LoaderInfo to "Catnip <version>" on every boot.
+    loader = loader_info()
+    if not loader.startswith('Catnip '):
+        return None
+    config = catnip_config()
+    if not config:
+        return None
+    print(f'{loader} configuration: {config}')
+    if not ask(f'Confirm this machine boots with Catnip and reads {config}'):
+        return None
+    return config
+
+
+def catnip_installed():
+    """Return the catnip.toml of a Catnip that is on the ESP but did not start this boot.
+
+    Only Catnip reads its theme, so it can be themed before switching to it; the kernel
+    command line belongs to the loader that booted, so splash is left to that one."""
+    config = catnip_config()
+    if not config:
+        return None
+    print(f'Catnip is installed ({config.parent}) but did not start this boot.')
+    if not ask(f'Theme it anyway, for when it boots (reads {config})'):
+        return None
+    return config
+
+
+def catnip_load(text, name='catnip.toml'):
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f'{name} does not parse ({error}); fix it first (sudo catnipctl check).')
+
+
+def catnip_theme(text):
+    """Set display.theme to Penumbra's theme; every other key stays as it was."""
+    data = catnip_load(text)
+    if data.get('display', {}).get('theme') == CATNIP_THEME:
+        return text
+    expected = copy.deepcopy(data)
+    expected.setdefault('display', {})['theme'] = CATNIP_THEME
+    lines = text.splitlines(keepends=True)
+    headers = [i for i, line in enumerate(lines) if re.match(r'\s*\[', line)]
+    tables = [i for i in headers if re.fullmatch(r'\s*\[\s*display\s*\]\s*(#.*)?\s*', lines[i])]
+    setting = f'theme = "{CATNIP_THEME}"'
+    if tables:
+        start = tables[0]
+        stop = next((i for i in headers if i > start), len(lines))
+        for index in range(start + 1, stop):
+            match = re.match(r'(\s*)theme\s*=', lines[index])
+            if match:
+                ending = lines[index][len(lines[index].rstrip('\r\n')):]
+                lines[index] = match[1] + setting + ending
+                break
+        else:
+            lines.insert(start + 1, setting + '\n')
+    elif 'display' in data:
+        raise ValueError('catnip.toml sets display with dotted keys or an inline table; '
+                         f'set display.theme = "{CATNIP_THEME}" there manually.')
+    else:
+        if lines and not lines[-1].endswith('\n'):
+            lines[-1] += '\n'
+        lines += (['\n'] if lines else []) + ['[display]\n', setting + '\n']
+    result = ''.join(lines)
+    if catnip_load(result) != expected:
+        raise ValueError(f'Could not set display.theme in catnip.toml safely; set it to "{CATNIP_THEME}" manually.')
+    return result
+
+
+def apply_catnip(config):
+    with Transaction('catnip') as tx:
+        deploy(tx, ROOT / 'boot/catnip', config.parent / 'themes' / CATNIP_THEME)
+        text = config.read_text() if config.exists() else ''
+        replace_text(tx, config, catnip_theme(text))
+    print('Penumbra Catnip theme applied. Entries, timeout and default entry were preserved.')
+
+
+def catnip_splash(text):
+    """Append splash to each catnip.toml entry that boots a kernel or UKI with its own options.
+
+    Returns the new text and whether any such entry exists. Sub-entries that inherit their
+    parent's options gain splash through the parent; rescue/emergency targets are left alone."""
+    data = catnip_load(text)
+    entries = data.get('entry', [])
+    if not isinstance(entries, list):
+        raise ValueError('catnip.toml entries need manual setup.')
+    lines = text.splitlines(keepends=True)
+    starts = [i for i, line in enumerate(lines) if re.fullmatch(r'\s*\[\[\s*entry\s*\]\]\s*(#.*)?\s*', line)]
+    if len(starts) != len(entries):
+        raise ValueError('catnip.toml entries are not plain [[entry]] tables; add splash manually.')
+    headers = [i for i, line in enumerate(lines) if re.match(r'\s*\[', line)]
+    by_id = {entry.get('id'): entry for entry in entries}
+    expected = copy.deepcopy(data)
+    found = False
+    for number, (start, entry) in enumerate(zip(starts, entries)):
+        parent = by_id.get(entry.get('parent'), {}) if 'parent' in entry else {}
+        own = [k for k in ('kernel', 'uki', 'efi') if k in entry]
+        kind = own[0] if own else next((k for k in ('kernel', 'uki', 'efi') if k in parent), None)
+        if kind not in ('kernel', 'uki'):
+            continue
+        if 'options' not in entry:
+            if kind == 'kernel' and 'options' not in parent:
+                raise ValueError(f'catnip.toml entry {entry.get("id")!r} has no options; add splash manually.')
+            found = found or kind == 'kernel'
+            continue
+        found = True
+        words = entry['options'].split()
+        if any(w in PLYMOUTH_OFF for w in words):
+            raise ValueError(f'Plymouth is explicitly disabled in catnip.toml entry {entry.get("id")!r}.')
+        if 'splash' in words or any(w.startswith('systemd.unit=') for w in words):
+            continue
+        stop = next((i for i in headers if i > start), len(lines))
+        found_lines = [i for i in range(start + 1, stop) if re.match(r'\s*options\s*=', lines[i])]
+        match = (re.fullmatch(r'(\s*options\s*=\s*)(["\'])([^"\'\\\n]*)\2(\s*(?:#[^\n]*)?)(\r?\n?)', lines[found_lines[0]])
+                 if len(found_lines) == 1 else None)
+        if not match:
+            raise ValueError(f'catnip.toml entry {entry.get("id")!r} needs splash added manually.')
+        options = (match[3].rstrip() + ' splash').lstrip()
+        lines[found_lines[0]] = match[1] + match[2] + options + match[2] + match[4] + match[5]
+        expected['entry'][number]['options'] = options
+    result = ''.join(lines)
+    if catnip_load(result) != expected:
+        raise ValueError('Could not add splash to catnip.toml safely; add it manually.')
+    return result, found
+
+
+def bls_splash(text):
+    """Append splash to a Boot Loader Specification entry that boots Linux.
+
+    Returns the new text and whether the entry boots Linux."""
+    lines = text.splitlines(keepends=True)
+    keys = [re.match(r'\s*(\w+)\s*(.*?)\s*$', line) for line in lines]
+    if not any(m and m[1] == 'linux' for m in keys):
+        return text, False
+    options = [i for i, m in enumerate(keys) if m and m[1] == 'options']
+    if not options:
+        raise ValueError('A Boot Loader Specification entry has no options line; add splash manually.')
+    words = ' '.join(keys[i][2] for i in options).split()
+    if any(w in PLYMOUTH_OFF for w in words):
+        raise ValueError('Plymouth is explicitly disabled in a Boot Loader Specification entry.')
+    if 'splash' in words or any(w.startswith('systemd.unit=') for w in words):
+        return text, True
+    line = lines[options[-1]]
+    ending = line[len(line.rstrip('\r\n')):]
+    lines[options[-1]] = line.rstrip('\r\n').rstrip() + ' splash' + ending
+    return ''.join(lines), True
+
+
+def catnip_splash_updates(config, uki=False):
+    """New contents of catnip.toml and of the BLS entries Catnip boots, keyed by path."""
+    updates, found = {}, False
+    if config.is_file():
+        text = config.read_text()
+        updated, found = catnip_splash(text)
+        if updated != text:
+            updates[config] = updated
+    for volume in boot_volumes():
+        for path in sorted((volume / 'loader/entries').glob('*.conf')):
+            if path.is_symlink():
+                raise ValueError(f'Symlinked boot entry requires manual setup: {path}')
+            text = path.read_text()
+            updated, linux = bls_splash(text)
+            found = found or linux
+            if updated != text:
+                updates[path] = updated
+    if not found and not uki:
+        raise ValueError('Catnip has no Linux entry in catnip.toml or loader/entries to add splash to.')
+    return updates
+
+
 def uki_section(image, section):
     with tempfile.TemporaryDirectory() as directory:
         output = Path(directory) / 'section'
@@ -710,8 +907,8 @@ def stock_splash_preset_updates(directory):
     return updates
 
 
-def apply_plymouth(limine=None, refind=None):
-    """Install the splash; `limine` or `refind` is the confirmed loader config, else GRUB boots."""
+def apply_plymouth(limine=None, refind=None, catnip=None):
+    """Install the splash; `limine`, `refind` or `catnip` is the confirmed loader config, else GRUB boots."""
     if not shutil.which('mkinitcpio') or not Path('/usr/lib/initcpio/install/plymouth').is_file():
         raise ValueError('Supported mkinitcpio Plymouth hook is missing.')
     if not Path('/usr/lib/plymouth/two-step.so').is_file():
@@ -722,7 +919,7 @@ def apply_plymouth(limine=None, refind=None):
         raise ValueError('mkinitcpio drop-ins require manual setup; no hooks changed.')
     config = Path('/etc/mkinitcpio.conf')
     # The boot loader's own copy of the kernel command line, which gains splash.
-    defaults = limine or (Path('/boot/refind_linux.conf') if refind else Path('/etc/default/grub'))
+    defaults = limine or catnip or (Path('/boot/refind_linux.conf') if refind else Path('/etc/default/grub'))
     hooks = plymouth_hooks(config.read_text())
     jobs = preset_jobs(Path('/etc/mkinitcpio.d'))
     uki_jobs = [job for job in jobs if job[1].suffix == '.efi']
@@ -737,13 +934,15 @@ def apply_plymouth(limine=None, refind=None):
         if not defaults.is_file():
             raise ValueError('Missing /boot/refind_linux.conf for rEFInd Plymouth integration.')
         entries = refind_splash(defaults.read_text())
-    elif not limine:
+    elif not limine and not catnip:
         cmdline = splash_defaults(defaults.read_text())
     if limine:
         entries = limine_splash(defaults.read_text(), uki=bool(uki_jobs))
         if entries != defaults.read_text() and limine_entry_tool():
             raise ValueError('limine-entry-tool manages these entries: add splash to KERNEL_CMDLINE '
                              'in /etc/default/limine, regenerate them, then retry.')
+    # Catnip boots catnip.toml entries and BLS entries; a UKI keeps its own command line.
+    catnip_updates = catnip_splash_updates(catnip, uki=bool(uki_jobs)) if catnip else {}
     preset_updates = stock_splash_preset_updates(Path('/etc/mkinitcpio.d')) if uki_jobs else {}
     if uki_jobs:
         jobs = [(kernel, image, without_stock_splash(options)) for kernel, image, options in jobs]
@@ -777,6 +976,9 @@ def apply_plymouth(limine=None, refind=None):
         if limine or (refind and not uki_jobs):
             if entries != defaults.read_text():
                 replace_text(tx, defaults, entries)
+        elif catnip:
+            for path, updated in catnip_updates.items():
+                replace_text(tx, path, updated)
         elif not uki_jobs:
             defaults.write_text(cmdline)
         run('plymouth-set-default-theme', 'penumbra')
@@ -800,8 +1002,8 @@ def apply_plymouth(limine=None, refind=None):
             os.chmod(stage, image.stat().st_mode & 0o777)
             staged_images.append((stage, image))
         # UKIs carry their command line and initrd; keep their existing GRUB chainload entries.
-        # Limine and rEFInd entries name the images directly, so they need no regeneration.
-        if not uki_jobs and not limine and not refind:
+        # Limine, rEFInd and Catnip entries name the images directly, so they need no regeneration.
+        if not uki_jobs and not limine and not refind and not catnip:
             generate_grub(tx)
         for stage, image in staged_images:
             os.replace(stage, image)
@@ -822,13 +1024,20 @@ def main():
                 parser.error('Choose a backup directory under ' + str(BACKUPS))
             restore(directory)
             return
-        limine = limine_detected()
+        # Firmware LoaderInfo names Catnip when it ran, so it is checked first.
+        catnip = catnip_detected()
+        print('Catnip: ' + ('verified/confirmed.' if catnip else 'not verified; its theme will be skipped.'))
+        limine = None if catnip else limine_detected()
         print('Limine: ' + ('verified/confirmed.' if limine else 'not verified; its theme will be skipped.'))
-        refind = None if limine else refind_detected()
+        refind = None if (catnip or limine) else refind_detected()
         print('rEFInd: ' + ('verified/confirmed.' if refind else 'not verified; its theme will be skipped.'))
-        # A confirmed Limine or rEFInd boot settles which loader ran; GRUB files may still be installed.
-        available = not (limine or refind) and grub_detected()
+        # A confirmed Catnip, Limine or rEFInd boot settles which loader ran; GRUB files may still be installed.
+        loader = catnip or limine or refind
+        available = not loader and grub_detected()
         print('GRUB: ' + ('verified/confirmed.' if available else 'not in use or not verified; its theme will be skipped.'))
+        catnip_theme_config = catnip or catnip_installed()
+        if catnip_theme_config and ask('Apply the Penumbra Catnip theme (back up catnip.toml; entries unchanged)'):
+            apply_catnip(catnip_theme_config)
         if limine and ask('Apply the Penumbra Limine theme (back up limine.conf; entries unchanged)'):
             apply_limine(limine)
         if refind and ask('Apply the Penumbra rEFInd theme (back up refind.conf; entries unchanged)'):
@@ -838,10 +1047,10 @@ def main():
         # ./install.sh --boot-only offers to install it, with the distribution's package manager.
         installed = bool(shutil.which('plymouth-set-default-theme'))
         print('Plymouth: ' + ('installed.' if installed else 'not installed.'))
-        if installed and (available or limine or refind) and ask('Apply Penumbra to Plymouth (add splash/hook and rebuild initramfs)'):
-            apply_plymouth(limine, refind)
-        elif installed and not (available or limine or refind):
-            print('Plymouth theme is in boot/plymouth; boot integration requires a verified GRUB, Limine or rEFInd setup.')
+        if installed and (available or loader) and ask('Apply Penumbra to Plymouth (add splash/hook and rebuild initramfs)'):
+            apply_plymouth(limine, refind, catnip)
+        elif installed and not (available or loader):
+            print('Plymouth theme is in boot/plymouth; boot integration requires a verified GRUB, Limine, rEFInd or Catnip setup.')
 
 
 if __name__ == '__main__':

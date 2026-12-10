@@ -4,6 +4,8 @@ set -Eeuo pipefail
 
 PENUMBRA_URL=https://github.com/TLia1/Panumbra.git
 PAWTH_URL=https://github.com/TLia1/Pawth.git
+CATNIP_URL=https://github.com/TLia1/Catnip.git
+CATNIP_DEFAULT_REF=main
 # Standalone ArchISO copies carry the release pins with them.
 RELEASE_TAG=v0.2.0
 PAWTH_RELEASE_COMMIT=03f9dce408753fecc090833ec573255a5093a225
@@ -12,6 +14,8 @@ WORK=''
 MOUNTED=0
 SWAP_ACTIVE=0
 PHASE=preflight
+BOOTLOADER=refind
+CATNIP_COMMIT=''
 
 say() { printf '\n==> %s\n' "$*"; }
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
@@ -28,11 +32,13 @@ prompt() {
 usage() {
     cat <<'EOF'
 Usage: install-arch [--penumbra-ref BRANCH_OR_TAG] [--pawth-ref BRANCH_OR_TAG]
+                    [--catnip-ref BRANCH_OR_TAG]
 
 Interactive x86_64 UEFI installation from ArchISO. Erases a whole disk and creates:
   1 GiB FAT32 EFI /boot, configurable swap, remaining space ext4 /.
-Installs Arch, rEFInd, Plymouth, Pawth and Penumbra. Prompts for networking,
-disk, locale, timezone, keyboard, hostname, user, passwords and sudo membership.
+Installs Arch, a boot loader (rEFInd, or Catnip built from source), Plymouth,
+Pawth and Penumbra. Prompts for networking, the boot loader, disk, locale,
+timezone, keyboard, hostname, user, passwords and sudo membership.
 Detects Intel/AMD/NVIDIA graphics; asks which NVIDIA driver to use before erasure.
 Uses the pinned Penumbra release and Pawth commit by default. Sources are
 downloaded and checked before disk erasure. No unattended or erase-confirmation bypass.
@@ -199,6 +205,42 @@ detect_graphics() {
     done
 }
 
+select_bootloader() {
+    say 'Boot loader'
+    cat <<'EOF'
+  1) rEFInd - the packaged Arch boot manager.
+  2) Catnip - a boot manager built from source on the new system, themed by
+     text files, with snapshot boot and a command-line editor. Building it
+     downloads a pinned Rust toolchain, which adds time and about 1.5 GiB.
+Both get the Penumbra theme, a console recovery entry and the Plymouth splash.
+EOF
+    local answer
+    while true; do
+        read -r -p 'Boot loader [1/2, default 1]: ' answer || die 'Input closed.'
+        case ${answer:-1} in
+            1) BOOTLOADER=refind; break ;;
+            2) BOOTLOADER=catnip; break ;;
+        esac
+    done
+    printf 'Boot loader: %s\n' "$(bootloader_label)"
+}
+
+bootloader_label() {
+    case $BOOTLOADER in
+        refind) printf 'rEFInd' ;;
+        catnip) printf 'Catnip' ;;
+        *) die "Invalid boot loader: $BOOTLOADER" ;;
+    esac
+}
+
+bootloader_path() {
+    case $BOOTLOADER in
+        refind) printf '\\EFI\\refind\\refind_x64.efi' ;;
+        catnip) printf '\\EFI\\catnip\\catnipx64.efi' ;;
+        *) die "Invalid boot loader: $BOOTLOADER" ;;
+    esac
+}
+
 select_graphics() {
     say 'Graphics hardware'
     detect_graphics
@@ -309,6 +351,7 @@ fetch_sources() {
         || die 'Select a published MangoWM-only desktop revision with --penumbra-ref. No disk has been erased.'
     PENUMBRA_COMMIT=$(git -C "$WORK/Penumbra" rev-parse HEAD)
     PAWTH_COMMIT=$(git -C "$WORK/Pawth" rev-parse HEAD)
+    if [[ $BOOTLOADER == catnip ]]; then fetch_catnip; fi
     mkdir "$WORK/pawth-build"
     cp "$WORK/Pawth/build-aux/PKGBUILD" "$WORK/pawth-build/PKGBUILD.upstream"
     cp "$WORK/pawth-build/PKGBUILD.upstream" "$WORK/pawth-build/PKGBUILD"
@@ -327,10 +370,24 @@ _srcdir='Pawth-$PAWTH_COMMIT'
 EOF
     say "Penumbra commit: $PENUMBRA_COMMIT"
     say "Pawth commit: $PAWTH_COMMIT"
+    if [[ $BOOTLOADER == catnip ]]; then say "Catnip commit: $CATNIP_COMMIT"; fi
     echo 'The GitHub installer and PKGBUILD execute code during installation.'
-    if ask 'Review the Pawth build recipe and Penumbra installer?'; then
-        less "$WORK/pawth-build/PKGBUILD" "$WORK/Penumbra/install.sh"
+    if ask 'Review the build recipes and Penumbra installer?'; then
+        local review=("$WORK/pawth-build/PKGBUILD" "$WORK/Penumbra/install.sh")
+        if [[ $BOOTLOADER == catnip ]]; then review+=("$WORK/catnip-build/PKGBUILD"); fi
+        less "${review[@]}"
     fi
+}
+
+fetch_catnip() {
+    [[ -f $WORK/Penumbra/boot/catnip/theme.toml ]] \
+        || die 'The selected Penumbra revision has no Catnip theme: choose rEFInd, or a newer revision with --penumbra-ref. No disk has been erased.'
+    # A full clone: makepkg mirrors it, and its pkgver counts the commits.
+    git clone --branch "$CATNIP_REF" -- "$CATNIP_URL" "$WORK/catnip-build/Catnip.git"
+    CATNIP_COMMIT=$(git -C "$WORK/catnip-build/Catnip.git" rev-parse HEAD)
+    [[ -f $WORK/catnip-build/Catnip.git/packaging/aur/catnip-git/PKGBUILD && -f $WORK/catnip-build/Catnip.git/rust-toolchain.toml ]] \
+        || die 'The selected Catnip revision lacks its Arch package recipe. No disk has been erased.'
+    cp "$WORK/catnip-build/Catnip.git/packaging/aur/catnip-git/"* "$WORK/catnip-build/"
 }
 
 partition_disk() {
@@ -345,8 +402,8 @@ partition_disk() {
     say 'Final disk-erasure confirmation'
     lsblk -po NAME,SIZE,MODEL,FSTYPE,MOUNTPOINTS "$DISK"
     printf 'ERASE %s → GPT: 1 GiB EFI /boot + %s GiB swap + ext4 root\n' "$DISK" "$SWAP_GIB"
-    printf 'Host: %s | User: %s | Sudo: %s | Locale: %s | Zone: %s\n' \
-        "$HOSTNAME" "$DESKTOP_USER" "$SUDO_USER_ENABLED" "$LOCALE" "$TIMEZONE"
+    printf 'Host: %s | User: %s | Sudo: %s | Locale: %s | Zone: %s | Boot: %s\n' \
+        "$HOSTNAME" "$DESKTOP_USER" "$SUDO_USER_ENABLED" "$LOCALE" "$TIMEZONE" "$(bootloader_label)"
     local confirmation
     read -r -p "Type ERASE $DISK exactly to continue: " confirmation
     [[ $confirmation == "ERASE $DISK" ]] || die 'Erasure cancelled.'
@@ -378,19 +435,23 @@ EOF
 
 install_base() {
     PHASE='base installation'
+    # Catnip is built from source in the chroot; rEFInd comes from the repositories.
+    local loader_packages=()
+    if [[ $BOOTLOADER == refind ]]; then loader_packages=(refind); fi
     pacstrap -K "$TARGET" base base-devel linux linux-firmware mkinitcpio intel-ucode amd-ucode \
-        networkmanager sudo git curl nano man-db man-pages refind efibootmgr plymouth \
-        dosfstools e2fsprogs python dbus pciutils
+        networkmanager sudo git curl nano man-db man-pages efibootmgr plymouth \
+        dosfstools e2fsprogs python dbus pciutils "${loader_packages[@]}"
     # Generate only our mounts and our swap, never unrelated live-environment swap entries.
     genfstab -U "$TARGET" | awk '$3 != "swap"' > "$TARGET/etc/fstab"
     printf 'UUID=%s none swap defaults 0 0\n' "$(blkid -s UUID -o value "$SWAP_PART")" >> "$TARGET/etc/fstab"
     install -d -m 700 "$TARGET/root/penumbra-install"
     cp -a "$WORK/pawth-build" "$TARGET/root/penumbra-install/"
     cp -a "$WORK/Penumbra" "$TARGET/root/penumbra-install/"
+    if [[ $BOOTLOADER == catnip ]]; then cp -a "$WORK/catnip-build" "$TARGET/root/penumbra-install/"; fi
     # Configuration contains no passwords, and is shell-escaped before being sourced in chroot.
     local key
     for key in TIMEZONE LOCALE KEYMAP LAYOUT HOSTNAME DESKTOP_USER SUDO_USER_ENABLED PENUMBRA_COMMIT PAWTH_COMMIT \
-        GPU_INTEL GPU_AMD GPU_NVIDIA GPU_NVIDIA_DRIVER GPU_EARLY_MODULES; do
+        BOOTLOADER CATNIP_COMMIT GPU_INTEL GPU_AMD GPU_NVIDIA GPU_NVIDIA_DRIVER GPU_EARLY_MODULES; do
         printf '%s=%q\n' "$key" "${!key}"
     done > "$TARGET/root/penumbra-install/settings"
     install -m 700 "${BASH_SOURCE[0]}" "$TARGET/root/penumbra-install/install-arch.sh"
@@ -419,6 +480,43 @@ menuentry "Arch Linux - console recovery" {
     initrd /initramfs-linux.img
 EOF
     printf '    options "root=UUID=%s rw systemd.unit=multi-user.target"\n}\n' "$root_uuid"
+}
+
+catnip_config() {
+    local root_uuid=$1
+    # Kernels live on the FAT32 ESP, which Catnip reads directly; microcode is in the initramfs.
+    cat <<'EOF'
+# Written by the Penumbra Arch installer.
+# Reference: /usr/share/doc/catnip/docs/configuration.md
+version = 1
+
+[boot]
+timeout = 5
+default = "arch"
+
+[display]
+theme = "penumbra"
+
+[discovery]
+# Catnip's own fallback copy, EFI/BOOT/BOOTX64.EFI.
+hide = ["auto-efi-boot-bootx64"]
+
+[[entry]]
+id = "arch"
+title = "Arch Linux - Penumbra"
+icon = "arch"
+kernel = "/vmlinuz-linux"
+initrd = ["/initramfs-linux.img"]
+EOF
+    printf 'options = "root=UUID=%s rw quiet splash"\n' "$root_uuid"
+    cat <<'EOF'
+
+[[entry]]
+id = "arch-console"
+parent = "arch"
+title = "Arch Linux - console recovery"
+EOF
+    printf 'options = "root=UUID=%s rw systemd.unit=multi-user.target"\n' "$root_uuid"
 }
 
 copy_boot_tree() {
@@ -478,6 +576,9 @@ configure_target() {
     mapfile -t deps < <(awk '$1 ~ /^(depends|makedepends|checkdepends)(_x86_64)?$/ && $2 == "=" {print $3}' \
         /root/penumbra-install/pawth.SRCINFO | sort -u)
     (( ${#deps[@]} )) || die 'No Pawth dependencies found in the fetched recipe.'
+    if [[ $BOOTLOADER == catnip ]]; then prepare_rustup; fi
+    # Skip what is already provided, such as cargo by rustup.
+    mapfile -t deps < <(pacman -T -- "${deps[@]}" || true)
     pacman -S --needed --noconfirm -- "${deps[@]}" gvfs gvfs-mtp gvfs-smb udisks2
     PHASE='building Pawth's
     # shellcheck disable=SC2016 # Expanded by the unprivileged inner shell.
@@ -486,6 +587,7 @@ configure_target() {
     (( ${#packages[@]} )) || die 'Pawth build produced no package.'
     pacman -U --noconfirm -- "${packages[@]}"
     command -v pawth >/dev/null || die 'The built package did not install pawth.'
+    if [[ $BOOTLOADER == catnip ]]; then build_catnip "$home"; fi
 
     PHASE='installing Penumbra'
     local artifacts=$home/.cache/penumbra-packages
@@ -496,6 +598,38 @@ configure_target() {
         --layout "$LAYOUT" --shell fish --remove-legacy no --yes < /dev/null
     configure_desktop_user "$repo" "$home"
     configure_boot "$repo"
+}
+
+prepare_rustup() {
+    PHASE='installing rustup'
+    # Catnip pins its compiler and UEFI targets with rustup, which conflicts with Arch's rust
+    # package; Pawth's cargo then comes from rustup's stable toolchain.
+    pacman -S --needed --noconfirm rustup
+    runuser -u "$DESKTOP_USER" -- rustup default stable
+}
+
+build_catnip() {
+    local home=$1 build=$1/.cache/catnip-build
+    PHASE='building Catnip'
+    mv /root/penumbra-install/catnip-build "$build"
+    # Build the commit fetched and shown before erasure, not whatever GitHub has now.
+    printf '\n# install-arch: build the commit fetched before disk erasure.\nsource=("Catnip::git+file://%s/Catnip.git#commit=%s")\n' \
+        "$build" "$CATNIP_COMMIT" >> "$build/PKGBUILD"
+    chown -R "$DESKTOP_USER:$DESKTOP_USER" "$build"
+    # shellcheck disable=SC2016 # Expanded by the unprivileged inner shell.
+    runuser -u "$DESKTOP_USER" -- bash -c 'cd "$1" && makepkg --printsrcinfo' _ "$build" > /root/penumbra-install/catnip.SRCINFO
+    local deps=() packages=()
+    mapfile -t deps < <(awk '$1 ~ /^(depends|makedepends|checkdepends)(_x86_64)?$/ && $2 == "=" {print $3}' \
+        /root/penumbra-install/catnip.SRCINFO | sort -u)
+    (( ${#deps[@]} )) || die 'No Catnip dependencies found in the fetched recipe.'
+    mapfile -t deps < <(pacman -T -- "${deps[@]}" || true)
+    if (( ${#deps[@]} )); then pacman -S --needed --noconfirm -- "${deps[@]}"; fi
+    # shellcheck disable=SC2016 # Expanded by the unprivileged inner shell.
+    runuser -u "$DESKTOP_USER" -- bash -c 'cd "$1" && makepkg --cleanbuild --noconfirm' _ "$build"
+    mapfile -t packages < <(find "$build" -maxdepth 1 -type f -name '*.pkg.tar.*' ! -name '*.sig')
+    (( ${#packages[@]} )) || die 'Catnip build produced no package.'
+    pacman -U --noconfirm -- "${packages[@]}"
+    command -v catnipctl >/dev/null || die 'The built package did not install catnipctl.'
 }
 
 configure_desktop_user() {
@@ -510,9 +644,9 @@ configure_desktop_user() {
 
 configure_boot() {
     local repo=$1
-    PHASE='configuring rEFInd and Plymouth'
+    PHASE="configuring $(bootloader_label) and Plymouth"
     [[ $(findmnt -nro FSTYPE -M /boot) == vfat ]] || die 'Mount the installation EFI partition at /boot first.'
-    [[ -d $repo/boot/refind && -d $repo/boot/plymouth && -s /boot/vmlinuz-linux ]] \
+    [[ -d $repo/boot/$BOOTLOADER && -d $repo/boot/plymouth && -s /boot/vmlinuz-linux ]] \
         || die 'The desktop checkout or installed kernel is missing; boot repair cannot continue.'
     # Write a fresh known configuration: do not inherit the ISO's root= or archisodevice=.
     local root_uuid
@@ -531,6 +665,24 @@ EOF
     plymouth-set-default-theme penumbra
     mkinitcpio -P
     # All kernels/initramfs live on FAT32 /boot; no EFI filesystem driver is needed.
+    case $BOOTLOADER in
+        refind) install_refind "$repo" "$root_uuid" ;;
+        catnip) install_catnip "$repo" "$root_uuid" ;;
+        *) die "Invalid boot loader: $BOOTLOADER" ;;
+    esac
+    [[ -s /boot/vmlinuz-linux && -s /boot/initramfs-linux.img ]] || die 'Kernel or initramfs missing.'
+    lsinitcpio /boot/initramfs-linux.img > /root/penumbra-install/initramfs-contents.txt
+    grep -q 'penumbra.plymouth' /root/penumbra-install/initramfs-contents.txt || die 'Plymouth theme missing from initramfs.'
+    if [[ ${GPU_NVIDIA_DRIVER:-none} == open ]]; then
+        grep -Eq '/nvidia[-_]drm\.ko(\.|$)' /root/penumbra-install/initramfs-contents.txt \
+            || die 'NVIDIA DRM module missing from initramfs.'
+    fi
+    printf 'Penumbra %s\nPawth %s\n' "$PENUMBRA_COMMIT" "$PAWTH_COMMIT" > /root/penumbra-install/sources.txt
+    if [[ $BOOTLOADER == catnip ]]; then printf 'Catnip %s\n' "$CATNIP_COMMIT" >> /root/penumbra-install/sources.txt; fi
+}
+
+install_refind() {
+    local repo=$1 root_uuid=$2
     install -Dm644 /usr/share/refind/refind_x64.efi /boot/EFI/refind/refind_x64.efi
     copy_boot_tree "$repo/boot/refind" /boot/EFI/refind/themes/penumbra
     refind_config "$root_uuid" > /boot/EFI/refind/refind.conf
@@ -541,23 +693,27 @@ EOF
     cp /boot/EFI/refind/refind_x64.efi /boot/EFI/BOOT/BOOTX64.EFI
     refind_config "$root_uuid" /EFI/BOOT > /boot/EFI/BOOT/refind.conf
     copy_boot_tree /boot/EFI/refind/themes /boot/EFI/BOOT/themes
-    [[ -s /boot/vmlinuz-linux && -s /boot/initramfs-linux.img ]] || die 'Kernel or initramfs missing.'
-    lsinitcpio /boot/initramfs-linux.img > /root/penumbra-install/initramfs-contents.txt
-    grep -q 'penumbra.plymouth' /root/penumbra-install/initramfs-contents.txt || die 'Plymouth theme missing from initramfs.'
-    if [[ ${GPU_NVIDIA_DRIVER:-none} == open ]]; then
-        grep -Eq '/nvidia[-_]drm\.ko(\.|$)' /root/penumbra-install/initramfs-contents.txt \
-            || die 'NVIDIA DRM module missing from initramfs.'
-    fi
-    printf 'Penumbra %s\nPawth %s\n' "$PENUMBRA_COMMIT" "$PAWTH_COMMIT" > /root/penumbra-install/sources.txt
+}
+
+install_catnip() {
+    local repo=$1 root_uuid=$2
+    # The firmware entry is made outside the chroot, as for rEFInd; --removable also installs
+    # the fallback path, which works when firmware rejects/forgets an NVRAM boot entry.
+    catnipctl install --esp /boot --no-nvram --removable
+    copy_boot_tree "$repo/boot/catnip" /boot/EFI/catnip/themes/penumbra
+    catnip_config "$root_uuid" > /boot/EFI/catnip/catnip.toml
+    # Catnip still boots with a broken configuration (built-in defaults), so report and go on.
+    catnipctl check --esp /boot || echo 'Warning: catnipctl check reported problems; Catnip will list them behind P.'
 }
 
 main() {
-    PENUMBRA_REF=$RELEASE_TAG PAWTH_REF=$PAWTH_RELEASE_COMMIT
+    PENUMBRA_REF=$RELEASE_TAG PAWTH_REF=$PAWTH_RELEASE_COMMIT CATNIP_REF=$CATNIP_DEFAULT_REF
     while (( $# )); do
         case $1 in
             -h|--help) usage; return ;;
             --penumbra-ref) PENUMBRA_REF=${2:?Missing branch/tag}; shift ;;
             --pawth-ref) PAWTH_REF=${2:?Missing branch/tag}; shift ;;
+            --catnip-ref) CATNIP_REF=${2:?Missing branch/tag}; shift ;;
             --inside-chroot) configure_target; return ;;
             *) die "Unknown option: $1" ;;
         esac
@@ -567,7 +723,7 @@ main() {
     [[ -t 0 && -t 1 ]] || die 'An interactive terminal is required.'
     [[ $(uname -m) == x86_64 && -d /run/archiso ]] || die 'Boot the x86_64 Arch ISO first.'
     [[ -d /sys/firmware/efi && $(cat /sys/firmware/efi/fw_platform_size) == 64 ]] \
-        || die 'Boot the ISO in 64-bit UEFI mode; rEFInd requires UEFI.'
+        || die 'Boot the ISO in 64-bit UEFI mode; rEFInd and Catnip require UEFI.'
     local command secureboot
     for command in curl git less iwctl timedatectl pacstrap arch-chroot genfstab sfdisk wipefs \
         partprobe udevadm mkfs.fat mkfs.ext4 mkswap swapon swapoff lsblk findmnt blockdev \
@@ -584,13 +740,14 @@ main() {
     trap 'exit 143' TERM
     connect_network
     collect_settings
+    select_bootloader
     select_graphics
     fetch_sources
     partition_disk
     install_base
     PHASE='registering firmware boot entry'
-    if ! efibootmgr --create --disk "$DISK" --part 1 --label 'Penumbra (rEFInd)' \
-        --loader '\EFI\refind\refind_x64.efi'; then
+    if ! efibootmgr --create --disk "$DISK" --part 1 --label "Penumbra ($(bootloader_label))" \
+        --loader "$(bootloader_path)"; then
         echo 'NVRAM entry could not be created. Use the firmware disk/fallback boot option.'
     fi
     sync

@@ -92,6 +92,49 @@ class ConfigTests(unittest.TestCase):
             boot.limine_splash(uki, uki=True)
         self.assertEqual(boot.limine_splash(uki.replace('quiet', 'quiet splash'), uki=True), uki.replace('quiet', 'quiet splash'))
 
+    def test_catnip_theme_sets_only_display_theme(self):
+        self.assertEqual(boot.catnip_theme(''), '[display]\ntheme = "penumbra"\n')
+        text = '[boot]\ntimeout = 3\n\n[display]\nscale = 2\ntheme = "default-grid"  # old\n\n[[entry]]\nid = "arch"\n'
+        updated = boot.catnip_theme(text)
+        self.assertIn('[display]\nscale = 2\ntheme = "penumbra"\n\n[[entry]]', updated)
+        self.assertEqual(boot.catnip_theme(updated), updated)
+        self.assertIn('[display]\ntheme = "penumbra"\nresolution', boot.catnip_theme('[display]\nresolution = "keep"\n'))
+        appended = boot.catnip_theme('[boot]\ntimeout = 3')
+        self.assertTrue(appended.startswith('[boot]\ntimeout = 3\n\n[display]\n'))
+        for text in ('display.theme = "x"\n', 'display = { scale = 2 }\n', '[boot\n'):
+            with self.assertRaises(ValueError):
+                boot.catnip_theme(text)
+
+    def test_catnip_splash_touches_kernel_entries_only(self):
+        text = ('[[entry]]\nid = "arch"\nkernel = "/vmlinuz-linux"\noptions = "root=UUID=x rw quiet"  # main\n\n'
+                '[[entry]]\nid = "arch-fallback"\nparent = "arch"\ninitrd = ["/initramfs-linux-fallback.img"]\n\n'
+                '[[entry]]\nid = "arch-rescue"\nparent = "arch"\noptions = \'root=UUID=x rw systemd.unit=multi-user.target\'\n\n'
+                '[[entry]]\nid = "uki"\nuki = "/EFI/Linux/arch.efi"\noptions = "root=UUID=x"\n\n'
+                '[[entry]]\nid = "windows"\nefi = "/EFI/Microsoft/Boot/bootmgfw.efi"\noptions = "x"\n')
+        updated, found = boot.catnip_splash(text)
+        self.assertTrue(found)
+        self.assertIn('options = "root=UUID=x rw quiet splash"  # main\n', updated)
+        self.assertIn("systemd.unit=multi-user.target'\n", updated)
+        self.assertIn('options = "root=UUID=x splash"\n', updated)
+        self.assertIn('options = "x"\n', updated)
+        self.assertEqual(boot.catnip_splash(updated), (updated, True))
+        self.assertEqual(boot.catnip_splash('[boot]\ntimeout = 1\n'), ('[boot]\ntimeout = 1\n', False))
+        for bad in ('[[entry]]\nid = "a"\nkernel = "/k"\n',
+                    '[[entry]]\nid = "a"\nkernel = "/k"\noptions = "quiet nosplash"\n',
+                    '[[entry]]\nid = "a"\nkernel = "/k"\noptions = """quiet"""\n'):
+            with self.assertRaises(ValueError):
+                boot.catnip_splash(bad)
+
+    def test_bls_splash(self):
+        entry = 'title Arch Linux\nlinux /vmlinuz-linux\ninitrd /initramfs-linux.img\noptions root=UUID=x rw\n'
+        updated, linux = boot.bls_splash(entry)
+        self.assertTrue(linux)
+        self.assertTrue(updated.endswith('options root=UUID=x rw splash\n'))
+        self.assertEqual(boot.bls_splash(updated), (updated, True))
+        self.assertEqual(boot.bls_splash('title Shell\nefi /shellx64.efi\n'), ('title Shell\nefi /shellx64.efi\n', False))
+        with self.assertRaises(ValueError):
+            boot.bls_splash('linux /vmlinuz-linux\n')
+
     def test_noninteractive_defaults_no(self):
         with patch.object(boot.os, 'isatty', return_value=False), patch('builtins.input') as read:
             self.assertFalse(boot.ask('Apply?'))
@@ -396,6 +439,84 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
         self.assertFalse((self.root / 'boot/EFI/refind/themes/penumbra').exists())
 
+
+    def catnip_fixture(self, config='[boot]\ntimeout = 5\n\n[[entry]]\nid = "arch"\nkernel = "/vmlinuz-linux"\noptions = "root=UUID=x rw quiet"\n'):
+        self.loader_info('Catnip 0.1.0')
+        self.write('/boot/EFI/catnip/catnipx64.efi', 'MZ')
+        if config is not None:
+            self.write('/boot/EFI/catnip/catnip.toml', config)
+        (self.root / 'boot/grub/grub.cfg').unlink()
+        (self.root / 'etc/default/grub').unlink()
+        self.original = self.snapshot()
+        return self.root / 'boot/EFI/catnip/catnip.toml'
+
+    def loader_info(self, name):
+        # efivarfs: four attribute bytes, then the UTF-16 string.
+        path = self.root / 'sys/firmware/efi/efivars/LoaderInfo-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'\0' * 4 + (name + '\0').encode('utf-16-le'))
+
+    def catnip_patches(self):
+        return (patch.object(boot.shutil, 'which', return_value='/bin/mock'),
+                patch.object(boot, 'boot_volumes', return_value=[self.root / 'boot']))
+
+    def test_catnip_detection_needs_loader_info_and_confirmation(self):
+        config = self.catnip_fixture()
+        which, volumes = self.catnip_patches()
+        with which, volumes, patch.object(boot, 'ask', return_value=True) as ask:
+            self.assertEqual(boot.catnip_detected(), config)
+            ask.return_value = False
+            self.assertIsNone(boot.catnip_detected())
+            ask.return_value = True
+            self.loader_info('rEFInd 0.14.2')
+            self.assertIsNone(boot.catnip_detected())
+            # Installed but not booted: themable, never the loader that gets splash.
+            self.assertEqual(boot.catnip_installed(), config)
+            (self.root / 'boot/EFI/catnip/catnipx64.efi').unlink()
+            self.assertIsNone(boot.catnip_installed())
+
+    def test_catnip_theme_success_and_restore(self):
+        for initial in ('[boot]\ntimeout = 5\n', None):
+            with self.subTest(initial=initial):
+                self.tearDown()
+                self.setUp()
+                config = self.catnip_fixture(initial)
+                boot.apply_catnip(config)
+                first = config.read_text()
+                self.assertIn('[display]\ntheme = "penumbra"\n', first)
+                theme = self.root / 'boot/EFI/catnip/themes/penumbra'
+                self.assertTrue((theme / 'theme.toml').is_file())
+                self.assertTrue((theme / 'background.png').is_file())
+                self.assertTrue((theme / 'icons/arch.png').is_file())
+                boot.apply_catnip(config)
+                self.assertEqual(config.read_text(), first)
+                for backup in sorted((self.root / 'backups').iterdir(), key=lambda p: p.stat().st_mtime_ns, reverse=True):
+                    boot.restore(backup)
+                self.assertEqual(self.snapshot(), self.original)
+                self.assertFalse(theme.exists())
+
+    def test_catnip_plymouth_adds_splash_without_grub(self):
+        config = self.catnip_fixture()
+        self.write('/boot/loader/entries/arch.conf', 'title Arch\nlinux /vmlinuz-linux\noptions root=UUID=x rw\n')
+        self.original = self.snapshot()
+        which, volumes = self.catnip_patches()
+        with which, volumes, patch.object(boot, 'run', side_effect=self.fake_run), patch.object(boot, 'generate_grub') as generate, patch.object(boot.subprocess, 'check_output', return_value='usr/bin/plymouth\npenumbra.plymouth'):
+            boot.apply_plymouth(catnip=config)
+            generate.assert_not_called()
+        self.assertIn('options = "root=UUID=x rw quiet splash"\n', config.read_text())
+        self.assertIn('options root=UUID=x rw splash\n', (self.root / 'boot/loader/entries/arch.conf').read_text())
+        self.assertEqual((self.root / 'boot/initramfs-linux.img').read_text(), 'new image')
+        boot.restore(next((self.root / 'backups').iterdir()))
+        self.assertEqual(self.snapshot(), self.original)
+
+    def test_catnip_plymouth_needs_a_linux_entry(self):
+        config = self.catnip_fixture('[boot]\ntimeout = 5\n')
+        which, volumes = self.catnip_patches()
+        with which, volumes, patch.object(boot, 'run') as run:
+            with self.assertRaisesRegex(ValueError, 'no Linux entry'):
+                boot.apply_plymouth(catnip=config)
+            run.assert_not_called()
+        self.assertEqual(self.snapshot(), self.original)
 
 if __name__ == '__main__':
     unittest.main()

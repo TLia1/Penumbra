@@ -53,7 +53,7 @@ To change the colours and wallpaper together, open **Settings → Look → Curat
 | [Using the desktop](docs/desktop.md) | Shortcuts, clipboard history, displays, screenshots, recording, casting, and package management |
 | [Appearance and app themes](docs/appearance.md) | Palettes, custom wallpapers, terminal colours, cursors, and themes for installed apps |
 | [Installer settings and recovery](docs/installation.md) | Keyboard and scale options, personal config files, system changes, backups, and uninstall |
-| [Boot themes](docs/boot-themes.md) | Optional GRUB, Limine, rEFInd, and Plymouth setup and recovery |
+| [Boot themes](docs/boot-themes.md) | Optional GRUB, Limine, rEFInd, Catnip, and Plymouth setup and recovery |
 | [Neovim](docs/neovim.md) | Editor-only installation, shortcuts, plugins, and language servers |
 | [Maintenance](docs/maintenance.md) | Shell logs, IPC commands, generated files, tests, and preview captures |
 | [Extending Penumbra](EXTENDING.md) | Add a distribution, installer setting, or shell feature |
