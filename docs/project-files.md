@@ -19,7 +19,7 @@ Penumbra is a Wayland desktop bundle for Arch Linux and derivatives. MangoWM man
 
 | File | What it explains |
 |---|---|
-| `docs/archiso.md` | The interactive Arch ISO installer, disk layout, prompts, resulting services, and scope limits. |
+| `docs/archiso.md` | The Arch ISO installer and its interface, disk layouts, boot loaders, snapshots, ISO build steps, resulting services, and scope limits. |
 | `docs/appearance.md` | Curated and custom palettes, wallpapers, app colours, cursor themes, and appearance commands. |
 | `docs/boot-themes.md` | Optional GRUB, Limine, rEFInd, Catnip, and Plymouth integration, supported system layouts, and backup recovery. |
 | `docs/desktop.md` | Desktop shortcuts and how to use shell panels, displays, workspaces, capture, casting, and system controls. |
@@ -42,7 +42,8 @@ Penumbra is a Wayland desktop bundle for Arch Linux and derivatives. MangoWM man
 | `tools/build-shaders.py` | Compiles the GLSL fragment shader sources into Qt `.qsb` shader binaries used by Quickshell. |
 | `tools/build-wallpapers.py` | Converts wallpaper SVGs to PNGs and generates the transparent scene layers and placement data used for animated wallpapers; name wallpapers to rebuild only those. |
 | `tools/draw-umbra.py` | Generates `assets/wallpaper-umbra.svg` (ridges, trees and ripples from seeded noise); edit it rather than the SVG. |
-| `tools/install-arch.sh` | Interactive fresh-install script for a UEFI-booted Arch ISO. It partitions and formats the selected disk after confirmation, installs Arch and Penumbra, and is tested separately from the normal desktop installer. |
+| `tools/install-arch.sh` | Fresh-install script for a UEFI-booted Arch ISO. It validates the settings chosen in `install-arch-tui.py`, partitions and formats the selected disk after a typed confirmation, installs Arch, the chosen boot loader and Penumbra, and is tested separately from the normal desktop installer. |
+| `tools/install-arch-tui.py` | Full-screen curses interface for `install-arch.sh`: disk, filesystem, boot loader, drivers, account, file manager, additional packages and source revisions. It only writes a settings file; `--demo` previews it with invented disks. |
 | `tools/install-boot.py` | Applies and restores optional boot themes through guarded, backed-up transactions; it does not install bootloaders or write boot sectors. |
 | `tools/install-neovim.sh` | Installs only the Neovim configuration and backs up any configuration it replaces. |
 | `tools/preview-polish.py` | Captures selected Quickshell components with deterministic sample data for visual review. |
@@ -471,7 +472,8 @@ The test suite uses Python's `unittest`; JavaScript shell logic is exercised wit
 | File | What it checks |
 |---|---|
 | `tests/__main__.py` | Runs unittest discovery when the `tests` directory is executed as a Python package/script. |
-| `tests/test_arch_install.py` | Arch ISO installer guards and offline setup paths without mounting or modifying disks. |
+| `tests/test_arch_install.py` | Arch ISO installer guards, settings validation, generated boot/snapshot configuration and offline setup paths without mounting or modifying disks. |
+| `tests/test_arch_tui.py` | Arch installer interface: validation kept in step with `install-arch.sh`, and demo runs driven through a pseudo-terminal. |
 | `tests/test_artwork.py` | Wallpaper recolouring and coordinated still/animated/lock-screen artwork. |
 | `tests/test_boot.py` | Boot-theme parsing, transaction, safety guards, and recovery without writing to the host boot files. |
 | `tests/test_displays.py` | Display discovery and temporary mode trials with isolated compositor/config state. |

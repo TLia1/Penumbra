@@ -1,4 +1,5 @@
 """Exercise installer guards and offline setup without mounting or modifying disks."""
+import importlib.util
 import os
 from pathlib import Path
 import re
@@ -57,7 +58,7 @@ class ArchInstaller(unittest.TestCase):
 
             desktop, git = repo('desktop', ('VERSION', 'tools/build-arch-packages.sh',
                 'packaging/arch/PKGBUILD.in', 'install.sh', 'config/mango/config.conf',
-                'config/systemd/user/penumbra-idle.service'))
+                'config/systemd/user/penumbra-idle.service', 'boot/refind/theme.conf'))
             git('add', '.')
             git('commit', '-qm', 'desktop release')
             pinned = git('rev-parse', 'HEAD')
@@ -80,6 +81,22 @@ class ArchInstaller(unittest.TestCase):
                 [[ $PENUMBRA_COMMIT == "$EXPECTED" && $PAWTH_COMMIT == "$PAWTH_REF" ]]
             """, env=env)
             self.assertEqual(check.returncode, 0, check.stderr)
+            # Dolphin needs no Pawth download; a boot loader without a theme stops before erasure.
+            check = bash("""
+                trap '[[ -z $WORK ]] || rm -rf -- "$WORK"' EXIT
+                PENUMBRA_REF=$RELEASE_TAG PENUMBRA_URL=$DESKTOP PAWTH_URL=/nonexistent FILE_MANAGER=dolphin
+                fetch_sources
+                [[ -z $PAWTH_COMMIT && ! -e $WORK/pawth-build ]]
+            """, env=env)
+            self.assertEqual(check.returncode, 0, check.stderr)
+            check = bash("""
+                trap '[[ -z $WORK ]] || rm -rf -- "$WORK"' EXIT
+                PENUMBRA_REF=$RELEASE_TAG PENUMBRA_URL=$DESKTOP PAWTH_URL=$COMPANION BOOTLOADER=limine
+                fetch_sources
+            """, env=env)
+            self.assertNotEqual(check.returncode, 0)
+            self.assertIn('no Limine theme', check.stderr)
+            self.assertIn('No disk has been erased', check.stderr)
 
     def test_graphics_detects_hybrid_gpus_but_ignores_nvidia_audio(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -122,21 +139,16 @@ class ArchInstaller(unittest.TestCase):
                 self.assertTrue(included <= packages)
                 self.assertFalse(excluded & packages)
 
-    def test_nvidia_choice_requires_confirmation_or_can_cancel(self):
-        setup = '''
-detect_graphics() { GPU_INTEL=1 GPU_AMD=0 GPU_NVIDIA=1 GPU_NVIDIA_DRIVER=none; }
-lspci() { echo 'NVIDIA test GPU'; }
-select_graphics
-echo "SELECTED=$GPU_NVIDIA_DRIVER"
-'''
-        for answer, selected in [('1\ny\n', 'open'), ('1\nn\n2\n', 'nouveau')]:
-            result = bash(setup, stdin=answer)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn('SELECTED=' + selected, result.stdout)
-        for answer in ('', 'q\n'):
-            result = bash(setup, stdin=answer)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertNotIn('SELECTED=', result.stdout)
+    def test_graphics_follow_kernel_and_video_decoding(self):
+        result = bash('GPU_INTEL=1 GPU_AMD=0 GPU_NVIDIA=1 GPU_NVIDIA_DRIVER=open KERNEL=linux-zen GPU_VIDEO_ACCEL=yes; '
+                      'graphics_packages; printf "%s\\n" "${GPU_PACKAGES[@]}"')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        packages = set(result.stdout.split())
+        self.assertTrue({'linux-zen-headers', 'intel-media-driver', 'libva-nvidia-driver', 'libva-utils'} <= packages)
+        self.assertNotIn('linux-headers', packages)
+        result = bash('GPU_INTEL=1 GPU_AMD=1 GPU_NVIDIA=0 GPU_NVIDIA_DRIVER=none GPU_VIDEO_ACCEL=no; '
+                      'graphics_packages; printf "%s\\n" "${GPU_PACKAGES[@]}"')
+        self.assertFalse({'intel-media-driver', 'libva-utils', 'libva-nvidia-driver'} & set(result.stdout.split()))
 
     def test_nvidia_early_modules_survive_base_config_and_keep_igpu_first(self):
         result = bash('''
@@ -244,16 +256,16 @@ partition_disk
         self.assertTrue((ROOT / 'boot/catnip/theme.toml').is_file())
         self.assertTrue((ROOT / 'boot/catnip/icons/arch.png').is_file())
 
-    def test_bootloader_choice(self):
-        for answer, loader, path in (('\n', 'refind', r'\EFI\refind\refind_x64.efi'),
-                                     ('1\n', 'refind', r'\EFI\refind\refind_x64.efi'),
-                                     ('x\n2\n', 'catnip', r'\EFI\catnip\catnipx64.efi')):
-            with self.subTest(answer=answer):
-                result = bash('select_bootloader; printf "\\n%s|%s\\n" "$BOOTLOADER" "$(bootloader_path)"', stdin=answer)
+    def test_bootloader_paths_and_labels(self):
+        for loader, label, path in (('refind', 'rEFInd', r'\EFI\refind\refind_x64.efi'),
+                                    ('grub', 'GRUB', r'\EFI\grub\grubx64.efi'),
+                                    ('limine', 'Limine', r'\EFI\limine\BOOTX64.EFI'),
+                                    ('catnip', 'Catnip', r'\EFI\catnip\catnipx64.efi')):
+            with self.subTest(loader=loader):
+                result = bash(f'BOOTLOADER={loader}; printf "%s|%s" "$(bootloader_label)" "$(bootloader_path)"')
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(result.stdout.splitlines()[-1], f'{loader}|{path}')
-        result = bash('select_bootloader', stdin='')
-        self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, f'{label}|{path}')
+        self.assertNotEqual(bash('BOOTLOADER=systemd-boot; bootloader_path').returncode, 0)
 
     def test_manual_entry_icons_resolve_from_esp_root_for_both_loaders(self):
         for efi_dir in ('/EFI/refind', '/EFI/BOOT'):
@@ -328,6 +340,246 @@ cat "$HOME/calls"
                           env=env, installer=ROOT / 'install.sh')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue((Path(directory) / '.config/systemd/user/sockets.target.wants/gnome-keyring-daemon.socket').is_symlink())
+
+
+    # ─── Settings from install-arch-tui.py ───
+
+    GOOD_SETTINGS = dict(
+        DISK='/dev/testdisk', ROOT_FS='btrfs', SNAPSHOTS='yes', SWAP_MODE='partition', SWAP_GIB='8',
+        KERNEL='linux', BOOTLOADER='catnip', GPU_NVIDIA_DRIVER='none', GPU_VIDEO_ACCEL='yes',
+        SOF_FIRMWARE='yes', PRINTING='no', TIMEZONE='UTC', LOCALE='en_US.UTF-8', KEYMAP='us',
+        LAYOUT='us', HOSTNAME='penumbra', DESKTOP_USER='penumbratest', SUDO_USER_ENABLED='yes',
+        LOGIN_SHELL='fish', FILE_MANAGER='pawth', EDITOR_CONFIG='yes', EXTRA_PACKAGES='bat git-delta',
+        PENUMBRA_REF='v0.2.0', PAWTH_REF='03f9dce408753fecc090833ec573255a5093a225', CATNIP_REF='main')
+
+    # Validation reads only inventories: the disk, keymap and size checks are mocked.
+    VALIDATION_MOCKS = """
+validate_disk() { :; }
+blockdev() { echo $((64 * 1024 * 1024 * 1024)); }
+localectl() { printf 'us\\nfr\\nde-latin1\\n'; }
+loadkeys() { :; }
+mkfs.btrfs() { :; }
+btrfs() { :; }
+GPU_INTEL=1 GPU_AMD=0 GPU_NVIDIA=0
+"""
+
+    def settings_file(self, directory, lines):
+        path = Path(directory) / 'settings'
+        path.write_text(''.join(line + '\n' for line in lines))
+        return path
+
+    def validate(self, **changes):
+        values = {**self.GOOD_SETTINGS, **changes}
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.settings_file(directory, [f'{key}={value}' for key, value in values.items()])
+            return bash(self.VALIDATION_MOCKS + 'load_settings "$SETTINGS"; validate_settings; echo "OK $SWAP_GIB"',
+                        env={**os.environ, 'SETTINGS': str(path)})
+
+    def test_settings_are_read_without_evaluation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            values = {**self.GOOD_SETTINGS, 'HOSTNAME': '$(touch "$PWNED")', 'EXTRA_PACKAGES': '`touch "$PWNED"`'}
+            path = self.settings_file(directory, [f'{key}={value}' for key, value in values.items()])
+            env = {**os.environ, 'SETTINGS': str(path), 'PWNED': str(Path(directory) / 'pwned')}
+            result = bash('load_settings "$SETTINGS"; printf "%s\\n" "$HOSTNAME" "$EXTRA_PACKAGES"', env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.splitlines(), [values['HOSTNAME'], values['EXTRA_PACKAGES']])
+            self.assertFalse((Path(directory) / 'pwned').exists())
+            good = [f'{key}={value}' for key, value in self.GOOD_SETTINGS.items()]
+            for lines, message in ((good + ['PATH=/tmp'], 'Unknown setting'),
+                                   (good + ['KERNEL=linux'], 'Duplicate setting'),
+                                   (good[1:], 'Missing setting: DISK'),
+                                   (good + ['just text'], 'Malformed')):
+                with self.subTest(message=message):
+                    path = self.settings_file(directory, lines)
+                    result = bash('load_settings "$SETTINGS"', env=env)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(message, result.stderr)
+
+    @unittest.skipUnless(Path('/usr/share/zoneinfo/UTC').exists() and Path('/usr/share/i18n/SUPPORTED').exists(),
+                         'needs tzdata and glibc locale lists')
+    def test_validate_settings(self):
+        result = self.validate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'OK 8')
+        result = self.validate(SWAP_MODE='zram')
+        self.assertEqual(result.stdout.strip(), 'OK 0', result.stderr)
+        cases = [
+            (dict(ROOT_FS='xfs'), 'Invalid root filesystem'),
+            (dict(ROOT_FS='ext4'), 'need a btrfs'),
+            (dict(SWAP_GIB='0'), 'whole number'),
+            (dict(SWAP_GIB='32'), 'too small'),
+            (dict(KERNEL='linux-hardened'), 'Invalid kernel'),
+            (dict(BOOTLOADER='systemd-boot'), 'Invalid boot loader'),
+            (dict(GPU_NVIDIA_DRIVER='open'), 'without a detected NVIDIA'),
+            (dict(PRINTING='maybe'), 'yes or no'),
+            (dict(TIMEZONE='../../etc/passwd'), 'Unknown timezone'),
+            (dict(LOCALE='xx_YY.UTF-8'), 'Unsupported locale'),
+            (dict(KEYMAP='nope'), 'Unknown console keymap'),
+            (dict(LAYOUT='us;reboot'), 'Invalid desktop layout'),
+            (dict(HOSTNAME='-bad'), 'Invalid hostname'),
+            (dict(DESKTOP_USER='root'), 'Invalid username'),
+            (dict(DESKTOP_USER='bin'), 'system account'),
+            (dict(LOGIN_SHELL='zsh'), 'Invalid login shell'),
+            (dict(FILE_MANAGER='thunar'), 'Invalid file manager'),
+            (dict(EXTRA_PACKAGES='vim $(id)'), 'Invalid package name'),
+            (dict(PENUMBRA_REF='03f9dce408753fecc090833ec573255a5093a225'), 'needs a branch or tag'),
+            (dict(PAWTH_REF='../main'), 'Invalid Pawth'),
+            (dict(CATNIP_REF='-main'), 'Catnip needs'),
+        ]
+        for changes, message in cases:
+            with self.subTest(changes=changes):
+                result = self.validate(**changes)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+
+    def test_check_disk_option_is_read_only_validation(self):
+        result = subprocess.run(['bash', str(INSTALLER), '--check-disk', '/dev/null'], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('whole disk', result.stderr)
+
+    def test_partition_layouts(self):
+        result = bash('SWAP_MODE=partition SWAP_GIB=12; partition_layout; echo ---; SWAP_MODE=zram; partition_layout; layout_label')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with_swap, without = result.stdout.split('---\n')
+        self.assertEqual(with_swap.splitlines(), ['label: gpt', 'size=1GiB, type=U, name="EFI System"',
+                                                  'size=12GiB, type=S, name="Linux swap"', 'type=L, name="Arch Linux"'])
+        self.assertNotIn('swap"', without)
+        self.assertIn('swap on zram', without)
+
+    def test_btrfs_and_kernel_reach_every_boot_entry(self):
+        import tomllib
+        for function in ('refind_config', 'catnip_config', 'limine_config'):
+            with self.subTest(function=function):
+                result = bash(f'ROOT_FS=btrfs KERNEL=linux-lts; {function} 1234-abcd')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.count('root=UUID=1234-abcd rw rootflags=subvol=@'), 2)
+                self.assertIn('vmlinuz-linux-lts', result.stdout)
+                self.assertIn('initramfs-linux-lts.img', result.stdout)
+                self.assertNotIn('vmlinuz-linux"', result.stdout)
+                self.assertTrue(result.stdout.isascii(), 'Use firmware-safe menu labels')
+        config = tomllib.loads(bash('ROOT_FS=btrfs; catnip_config 1234-abcd').stdout)
+        self.assertEqual(config['entry'][0]['options'], 'root=UUID=1234-abcd rw rootflags=subvol=@ quiet splash')
+
+    def test_limine_config_keeps_install_boot_block_and_linux_entries(self):
+        spec = importlib.util.spec_from_file_location('boot', ROOT / 'tools/install-boot.py')
+        boot = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(boot)
+        config = bash('limine_config 1234-abcd').stdout
+        # The same managed block as install.sh --boot-only, so reapplying the theme changes nothing.
+        self.assertEqual(boot.limine_theme(config, 'boot():/limine/penumbra/background.png'), config)
+        entries = list(boot.limine_entries(config))
+        self.assertEqual([protocol for protocol, _ in entries], ['linux', 'linux'])
+        self.assertTrue(all(len(cmdlines) == 1 for _, cmdlines in entries))
+        lines = config.splitlines()
+        first_entry = next(i for i, line in enumerate(lines) if line.startswith('/'))
+        self.assertLess(lines.index('timeout: 5'), first_entry)
+        self.assertIn('    path: boot():/vmlinuz-linux', lines)
+        self.assertIn('    module_path: boot():/initramfs-linux.img', lines)
+        self.assertIn('    cmdline: root=UUID=1234-abcd rw quiet splash', lines)
+        self.assertTrue((ROOT / 'boot/limine/background.png').is_file())
+        hook = bash('limine_pacman_hook').stdout
+        self.assertIn('Target = limine', hook)
+        self.assertIn('/boot/EFI/BOOT/BOOTX64.EFI', hook)
+
+    def test_grub_defaults_and_console_entry(self):
+        defaults = bash('grub_defaults').stdout
+        # install-boot.py replaces exactly this block when the theme is reapplied.
+        self.assertRegex(defaults, r'\n# BEGIN PENUMBRA GRUB\nGRUB_THEME="/boot/grub/themes/penumbra/theme.txt"\n'
+                                   r'GRUB_TERMINAL_OUTPUT="gfxterm"\n# END PENUMBRA GRUB\n')
+        self.assertIn('GRUB_CMDLINE_LINUX_DEFAULT="loglevel=3 quiet splash"', defaults)
+        self.assertTrue((ROOT / 'boot/grub/theme.txt').is_file())
+        with tempfile.TemporaryDirectory() as directory:
+            script = Path(directory) / '41_penumbra_console'
+            script.write_text(bash('ROOT_FS=btrfs KERNEL=linux-zen; grub_console_entry ROOTUUID ESPUUID').stdout)
+            output = subprocess.run(['sh', str(script)], capture_output=True, text=True, check=True).stdout
+        self.assertTrue(output.startswith("menuentry 'Arch Linux - console recovery'"))
+        self.assertIn('search --no-floppy --fs-uuid --set=root ESPUUID', output)
+        self.assertIn('linux /vmlinuz-linux-zen root=UUID=ROOTUUID rw rootflags=subvol=@ systemd.unit=multi-user.target', output)
+        self.assertIn('initrd /initramfs-linux-zen.img', output)
+        self.assertNotIn('#!/bin/sh', output)
+
+    def test_mkinitcpio_hooks(self):
+        self.assertEqual(bash('mkinitcpio_hooks').stdout.split()[-2:], ['filesystems', 'fsck'])
+        hooks = bash('BOOTLOADER=catnip SNAPSHOTS=yes; mkinitcpio_hooks').stdout.split()
+        self.assertEqual(hooks[-3:], ['filesystems', 'sd-catnip-overlay', 'fsck'])
+        self.assertIn('plymouth', hooks)
+        self.assertNotIn('sd-catnip-overlay', bash('BOOTLOADER=grub SNAPSHOTS=yes; mkinitcpio_hooks').stdout)
+
+    def test_planned_packages(self):
+        def planned(setup):
+            result = bash(setup + '; planned_packages; printf "%s\\n" "${PLANNED_PACKAGES[@]}"')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stdout.split()
+        packages = planned('BOOTLOADER=grub ROOT_FS=btrfs SWAP_MODE=zram FILE_MANAGER=dolphin PRINTING=yes '
+                           'SNAPSHOTS=yes KERNEL=linux-lts EXTRA_PACKAGES="bat lazygit"')
+        self.assertTrue({'grub', 'btrfs-progs', 'zram-generator', 'dolphin', 'archlinux-xdg-menu', 'cups',
+                         'snapper', 'snap-pac', 'linux-lts', 'bat', 'lazygit', 'sof-firmware'} <= set(packages))
+        self.assertNotIn('linux', packages)
+        packages = planned('BOOTLOADER=catnip SOF_FIRMWARE=no')
+        self.assertIn('rustup', packages)
+        self.assertFalse({'refind', 'grub', 'limine', 'catnip', 'sof-firmware', 'btrfs-progs', 'dolphin'} & set(packages))
+        self.assertIn('refind', planned('BOOTLOADER=refind'))
+        self.assertIn('limine', planned('BOOTLOADER=limine'))
+
+    def test_target_fstab_drops_subvolid_and_adds_only_our_swap(self):
+        result = bash("""
+genfstab() {
+    printf 'UUID=R / btrfs rw,noatime,compress=zstd:1,ssd,space_cache=v2,subvolid=256,subvol=/@ 0 0\\n'
+    printf 'UUID=R /home btrfs rw,noatime,subvolid=257,subvol=/@home 0 0\\n'
+    printf 'UUID=R /.snapshots btrfs rw,noatime,subvol=/@snapshots,subvolid=260 0 0\\n'
+    printf '/dev/zram0 none swap defaults 0 0\\n'
+}
+blkid() { echo SWAPUUID; }
+SWAP_PART=/dev/testdisk2; target_fstab
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('subvolid', result.stdout)
+        self.assertIn('rw,noatime,compress=zstd:1,ssd,space_cache=v2,subvol=/@ 0 0', result.stdout)
+        self.assertIn('rw,noatime,subvol=/@snapshots 0 0', result.stdout)
+        self.assertNotIn('zram0', result.stdout)
+        self.assertTrue(result.stdout.rstrip().endswith('UUID=SWAPUUID none swap defaults 0 0'))
+        self.assertNotIn('swap defaults', bash("genfstab() { :; }; SWAP_PART=''; target_fstab").stdout)
+
+    @unittest.skipUnless(Path('/etc/pacman.conf').exists(), 'needs pacman.conf')
+    def test_package_check_reports_missing_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = {**os.environ, 'CHECK_DIR': str(Path(directory) / 'check')}
+            mock = """
+PACKAGE_CHECK_DIR=$CHECK_DIR
+pacman() {
+    if [[ " $* " == *' -Sy '* ]]; then
+        mkdir -p "$PACKAGE_CHECK_DIR/db/sync"; : > "$PACKAGE_CHECK_DIR/db/sync/core.db"; return 0
+    fi
+    local argument status=0
+    for argument; do
+        if [[ $argument == *missing* ]]; then echo "error: target not found: $argument" >&2; status=1; fi
+    done
+    return $status
+}
+"""
+            result = bash(mock + 'check_repo_packages bat lazygit', env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('[multilib]', (Path(directory) / 'check/pacman.conf').read_text())
+            result = bash(mock + 'check_repo_packages bat missing-one also-missing', env=env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('Not in the Arch repositories: missing-one also-missing', result.stderr)
+
+    def test_snapper_and_catnip_snapshot_configuration(self):
+        import tomllib
+        with tempfile.TemporaryDirectory() as directory:
+            template = Path(directory) / 'default'
+            template.write_text('SUBVOLUME="/home"\nFSTYPE="ext4"\nNUMBER_LIMIT="50"\nTIMELINE_CREATE="yes"\n'
+                                'TIMELINE_LIMIT_HOURLY="10"\nTIMELINE_LIMIT_YEARLY="10"\n')
+            result = bash('snapper_root_config "$TEMPLATE"', env={**os.environ, 'TEMPLATE': str(template)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.splitlines()
+        for line in ('SUBVOLUME="/"', 'FSTYPE="btrfs"', 'NUMBER_LIMIT="20"', 'TIMELINE_CREATE="yes"',
+                     'TIMELINE_LIMIT_HOURLY="5"', 'TIMELINE_LIMIT_YEARLY="0"'):
+            self.assertIn(line, lines)
+        group = tomllib.loads(bash('catnipctl_config').stdout)['snapshots']['group'][0]
+        self.assertEqual((group['provider'], group['path'], group['subvolume']),
+                         ('snapper', '/.snapshots', '/@snapshots/{name}/snapshot'))
+        self.assertEqual(bash('printf "%s\\n" "${BTRFS_SUBVOLUMES[@]}"').stdout.split()[0], '@:/')
 
 
 if __name__ == '__main__':

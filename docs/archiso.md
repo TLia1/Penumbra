@@ -1,33 +1,142 @@
 # Install Arch Linux with Penumbra
 
-`tools/install-arch.sh` is an interactive installer for a **64-bit x86 UEFI machine
-booted from ArchISO**, with Secure Boot disabled. It **erases one whole disk**.
-It does not preserve Windows, other installations or existing partitions.
+`tools/install-arch.sh` installs Arch Linux and Penumbra on a **64-bit x86 UEFI
+machine booted from ArchISO**, with Secure Boot disabled. It **erases one whole
+disk**. It does not preserve Windows, other installations or existing partitions.
 
-The installer checks HTTPS connectivity and offers `iwctl` or a repair shell if
-offline. It asks for the disk, swap size, hostname, timezone, locale, console and
-desktop keyboard layouts, a desktop username, and whether that user should have
-password-protected sudo. Root and user passwords are entered directly into
-`passwd`, never stored in script arguments or a settings file.
+It has two parts, which must be copied to the ISO together (see
+[Put the installer in your Arch ISO](#put-the-installer-in-your-arch-iso)):
 
-The resulting GPT layout is:
+| File | Role |
+|---|---|
+| `tools/install-arch.sh` | The installer itself: checks, partitioning, installation and the chroot stage. Installed as `install-arch`. |
+| `tools/install-arch-tui.py` | The full-screen settings interface. It only writes a settings file; it never touches a disk. Python's standard library only (curses), since the stock ISO has Python but no `dialog`. Found beside `install-arch` or in `/usr/local/lib/penumbra/`. |
+
+`install-arch` runs the interface, then checks **every** setting again itself,
+reads the settings file as plain `KEY=VALUE` text (it is never executed), looks
+up every package in the Arch repositories and downloads the sources. Only then
+does it show the final summary and ask you to type `ERASE /dev/your-disk`.
+
+Root and user passwords are entered directly into `passwd` on the new system,
+at the start of the chroot stage, never stored in arguments or a settings file.
+Everything after the passwords runs without questions.
+
+## The interface
+
+```
+ Disk
+   Installation disk       /dev/nvme0n1  1.0 TB  Samsung SSD 980
+   Root filesystem         Btrfs (zstd, subvolumes)
+   Snapshots               snapper + Catnip boot menu
+   Swap                    zram (in memory)
+ System
+   Kernel                  linux
+   Boot loader             Catnip (built from source)
+ ...
+ Up/Down move   Enter change   I install   Q quit
+```
+
+The main screen lists every setting with its current value and a description of
+the selected row. **Enter** changes a setting, **I** goes to the review page,
+**Q** leaves without changing anything. Long lists (disks, timezones, locales,
+keymaps, layouts, revisions) can be searched by typing. Settings that are not
+filled in yet, such as the disk and the username, are reported when you try to
+install, and the cursor moves to the first one.
+
+Before the settings, the interface checks HTTPS connectivity. Offline, it offers
+`iwctl` for Wi-Fi, a shell for other repairs, a retry (after plugging in
+Ethernet) or quitting. It then waits for NTP to set the clock, since TLS and
+pacman need a correct time.
+
+Preview the interface on any Linux machine. The demo invents disks and changes
+nothing, then prints the settings it would have passed to the installer:
+
+```bash
+python3 tools/install-arch-tui.py --demo
+```
+
+The terminal must be at least 64×18; the Linux console's 80×25 is enough.
+
+### Settings
+
+| Section | Setting | Choices (default first) |
+|---|---|---|
+| Disk | Installation disk | Every disk is listed; disks too small for the 1 GiB EFI partition and a 32 GiB root, mounted disks, the ISO's own USB and disks used by swap, loop or mapped devices cannot be selected. |
+| | Root filesystem | **ext4**, or **Btrfs** with subvolumes (see [Btrfs and snapshots](#btrfs-and-snapshots)) |
+| | Snapshots | With Btrfs: snapper on (default) or off |
+| | Swap | **Swap partition** (size in GiB, 8 by default), **zram** (compressed in RAM, half of it up to 8 GiB, through `zram-generator`) or **none** |
+| System | Kernel | **linux**, linux-lts or linux-zen. The NVIDIA DKMS driver gets that kernel's headers. |
+| | Boot loader | **rEFInd**, GRUB, Limine or Catnip (see [Boot setup](#boot-setup)) |
+| | Timezone, language (locale) | Searchable lists |
+| | Console keyboard | Searchable list. The keymap is loaded at once on the ISO console, and suggests the desktop layout until you choose one. |
+| | Hostname | `penumbra` by default |
+| Drivers and hardware | NVIDIA driver | Only when an NVIDIA GPU is detected, with no default (see [Graphics drivers](#graphics-drivers)) |
+| | Video decoding | VA-API drivers for Intel and NVIDIA open: on by default |
+| | Audio firmware | `sof-firmware`, needed by the audio of most recent laptops: on by default |
+| | Printing | CUPS, a PDF printer and `system-config-printer`: off by default |
+| Account | Username | Required; checked against system accounts and groups |
+| | Administrator (sudo) | Password-protected sudo through `wheel`: on by default |
+| | Login shell | **fish** (Penumbra's) or bash (fish stays installed for the terminal) |
+| Desktop | File manager | **Pawth** (built from source) or Dolphin |
+| | Desktop keyboard | Searchable list of layouts, or several such as `us,fr` |
+| | Neovim setup | On by default (`penumbra-editor`) |
+| | Additional packages | See [Additional packages](#additional-packages) |
+| Sources | Penumbra, Pawth, Catnip | The pinned revision, a branch or tag listed from GitHub, or one you type (see [Choose the revisions](#choose-the-revisions)) |
+
+Choosing **no sudo** never grants that user temporary sudo privileges; the root
+password administers the system instead.
+
+## Disk layout
 
 | Partition | Size | Format | Mount |
 |---|---|---|---|
 | EFI System | 1 GiB | FAT32 | `/boot` |
-| Swap | Prompted; default 8 GiB | Linux swap | swap |
-| Root | Remaining space; at least 32 GiB | ext4 | `/` |
+| Swap (only with "Swap partition") | Chosen; default 8 GiB | Linux swap | swap |
+| Root | Remaining space; at least 32 GiB | ext4 or Btrfs | `/` |
 
-It installs the standard `linux` kernel, firmware, CPU microcode, NetworkManager,
-detected GPU drivers, multilib, a boot loader (rEFInd or Catnip, asked before
-erasure), Plymouth, Pawth and Penumbra. SDDM and the network/audio services are enabled for the next boot.
-Pawth builds as the new user; root installs its dependencies and resulting
-package. Choosing **no sudo** never grants that user temporary sudo privileges.
+Kernels and initramfs images live on the FAT32 `/boot`, so no boot loader needs a
+filesystem driver for the root partition.
 
-Encryption, dual boot, BIOS boot, legacy proprietary NVIDIA drivers and hibernation
-configuration are outside this installer's scope. Swap is enabled, but it does
-not add a `resume=` configuration. Allow time and disk space for the Rust build.
-The ISO's Wi-Fi credentials are not copied: reconnect in the installed desktop.
+It installs the chosen kernel, firmware, CPU microcode, NetworkManager, detected
+GPU drivers, multilib, the boot loader, Plymouth, the file manager and Penumbra.
+SDDM and the network/audio services are enabled for the next boot. Programs
+built from source (Pawth, Catnip) build as the new user; root installs their
+dependencies and the resulting packages.
+
+Encryption, dual boot, BIOS boot, legacy proprietary NVIDIA drivers and
+hibernation are outside this installer's scope. Swap is enabled, but no
+`resume=` is configured. Allow time and disk space for the Rust builds. The
+ISO's Wi-Fi credentials are not copied: reconnect in the installed desktop.
+
+## Btrfs and snapshots
+
+With Btrfs, the root partition holds five subvolumes in a flat layout, mounted
+with `noatime,compress=zstd:1`:
+
+| Subvolume | Mount | Why separate |
+|---|---|---|
+| `@` | `/` | The system, which snapshots capture |
+| `@home` | `/home` | Rolling back the system keeps your files |
+| `@log` | `/var/log` | Logs survive a rollback, to see what went wrong |
+| `@pkg` | `/var/cache/pacman/pkg` | The package cache is not copied into every snapshot |
+| `@snapshots` | `/.snapshots` | Snapper's snapshots, outside `@` so `@` can be replaced |
+
+`/etc/fstab` mounts them by `subvol=` only, never `subvolid=`, so a rollback that
+replaces `@` takes effect. Every boot entry passes `rootflags=subvol=@`
+(GRUB's `grub-mkconfig` adds it itself).
+
+With snapshots on, the installer writes `/etc/snapper/configs/root` from
+snapper's template (keeping 5 hourly, 7 daily and 2 weekly snapshots, and at most
+20 numbered ones), enables `snapper-timeline.timer` and `snapper-cleanup.timer`,
+installs `snap-pac` for a pair of snapshots around each pacman transaction, and
+takes a first snapshot named "Penumbra installation". List them with
+`sudo snapper list`.
+
+Only **Catnip** boots snapshots from its menu: the installer adds its
+`sd-catnip-overlay` hook to the initramfs, so a read-only snapshot boots with a
+temporary writable layer, and writes `/etc/catnip/catnipctl.toml` so
+`catnipctl snapshots sync` lists them. See Catnip's `docs/snapshots.md`. With the
+other boot loaders, restore files from `/.snapshots` or roll back from the ISO.
 
 ## Graphics drivers
 
@@ -43,7 +152,8 @@ If NVIDIA is present, you must choose a driver; there is no automatic default:
 - **NVIDIA open kernel modules:** for **Turing and newer** (GTX 16, RTX 20/30/40/50
   and supported newer/workstation models). You confirm that **all** NVIDIA cards
   in the machine support this driver. The installer detects vendors, not GPU
-  generations. It installs `nvidia-open-dkms`, `linux-headers`, `nvidia-utils`,
+  generations. It installs `nvidia-open-dkms`, the headers of the chosen kernel
+  (`linux-headers`, `linux-lts-headers` or `linux-zen-headers`), `nvidia-utils`,
   `lib32-nvidia-utils`, `nvidia-settings`, `egl-wayland` and `nvidia-prime`.
 - **Nouveau:** the open-source kernel/Mesa driver, including NVK Vulkan packages.
   This also covers older NVIDIA hardware, although acceleration, Vulkan and
@@ -60,6 +170,10 @@ setup does not erase it. The final boot image is checked for `nvidia_drm`.
 DKMS handles driver rebuilding on later kernel upgrades while headers remain
 installed. NVIDIA's package supplies the Nouveau/Nova blacklist.
 
+**Video decoding** adds `libva-utils` (`vainfo`), plus `intel-media-driver` for
+Intel GPUs and `libva-nvidia-driver` with the NVIDIA open driver. Mesa already
+decodes video on AMD and Nouveau.
+
 Both GPUs stay available on hybrid systems; no global setting forces every
 application to use NVIDIA. After reboot, launch an application on NVIDIA with
 `prime-run APPLICATION`. Check the installed driver with `nvidia-smi` and
@@ -67,66 +181,98 @@ application to use NVIDIA. After reboot, launch an application on NVIDIA with
 packages are recorded in `/root/penumbra-install/graphics.txt`.
 
 References: [NVIDIA's supported GPUs](https://github.com/NVIDIA/open-gpu-kernel-modules#compatible-gpus),
-[Arch NVIDIA driver selection](https://wiki.archlinux.org/title/NVIDIA), and
+[Arch NVIDIA driver selection](https://wiki.archlinux.org/title/NVIDIA),
+[hardware video acceleration](https://wiki.archlinux.org/title/Hardware_video_acceleration) and
 [mkinitcpio configuration](https://man.archlinux.org/man/mkinitcpio.conf.5.en).
 
-## Choose the desktop revision
+## Additional packages
 
-The standalone installer pins Penumbra to `v0.1.0` and Pawth to a specific
-commit. It fetches both sources and checks the Penumbra packaging recipe before
-partitioning. The target builds the same four Arch packages as an existing
-desktop install, installs them together with pacman, then applies the packaged
-system, user and boot files. The default tag must be published before using
-a standalone ISO. To test a packaging branch before tagging, select it explicitly:
+The **Additional packages** screen offers a checklist of common applications
+from the Arch repositories, grouped by use, and an **Other packages** field for
+any other names from `core`, `extra` or `multilib` (AUR packages are not
+supported). The group **Themed by Penumbra** holds apps that Penumbra has
+colours for in `apps/`: `bat`, `git-delta`, `lazygit`, `yazi`, `mpv`, `zathura`
+and `code` (Code - OSS). They are installed before Penumbra sets up the desktop
+user, so they are themed on the first login. btop, cava, Firefox and Kitty are
+always installed and themed.
+
+Names are looked up when you leave the screen, and again by `install-arch`
+before erasure, in fresh copies of the repository databases kept in
+`/tmp/penumbra-arch-pacman` (the ISO's own database is not touched). A missing
+name stops before any disk is erased.
+
+A package can still conflict with something the installation chose. The
+additional packages are installed together, then one by one if that fails; the
+names that could not be installed are written to
+`/root/penumbra-install/extra-packages-failed.txt` and the installation goes on.
+
+## Choose the revisions
+
+By default the installer uses Penumbra's release tag (`RELEASE_TAG` in
+`tools/install-arch.sh`, matching `VERSION`), Pawth at a pinned commit and
+Catnip's `main` branch. The **Sources** section of the interface can select,
+for each project, the pinned revision, a branch or tag listed from GitHub with
+`git ls-remote`, or one you type. Pawth also accepts a full commit hash.
+Revisions are checked like Git ref names before anything is fetched. The
+options below preselect a revision in the interface:
 
 ```bash
-install-arch --penumbra-ref YOUR_BRANCH_OR_TAG
+install-arch --penumbra-ref YOUR_BRANCH_OR_TAG --pawth-ref REF --catnip-ref REF
 ```
 
-Pawth is fetched from **<https://github.com/TLia1/Pawth>**, including
-`build-aux/PKGBUILD`. At implementation time its recipe referenced an unpublished
-`v1.0.0` tag. The installer uses the fetched recipe with a local `git archive` of
-that **same commit**, replacing only `source`, `sha256sums` and `_srcdir` in its
-build copy. The original recipe is preserved as `PKGBUILD.upstream`. This is a
-snapshot build with the recipe's package version, not a claimed release build.
-The checksum checks archive integrity; it is not an independent authenticity
-signature. GitHub is the source of trust for both projects. You can review the
-recipe and installer before confirming disk erasure.
+The default tag must be published before using a standalone ISO; to test a
+packaging branch before tagging, select it as above. The installer fetches every
+source and checks the Penumbra packaging recipe and the chosen boot loader's
+theme before partitioning. The target builds the same four Arch packages as an
+existing desktop install, installs them together with pacman, then applies the
+packaged system, user and boot files.
 
-Use `--pawth-ref REF` to select another published Pawth branch, tag or commit.
-If you choose Catnip, it is cloned from **<https://github.com/TLia1/Catnip>**
-(branch `main`, or `--catnip-ref REF`) before erasure, and the target builds its
-`packaging/aur/catnip-git` recipe from that **same commit**: the build copy's
-`source` points at the fetched clone. The recipe is offered for review with the
-others.
+Pawth (when chosen) is fetched from **<https://github.com/TLia1/Pawth>**,
+including `build-aux/PKGBUILD`. Its recipe may reference an unpublished tag, so
+the installer uses the fetched recipe with a local `git archive` of that **same
+commit**, replacing only `source`, `sha256sums` and `_srcdir` in its build copy.
+The original recipe is preserved as `PKGBUILD.upstream`. This is a snapshot
+build with the recipe's package version, not a claimed release build. The
+checksum checks archive integrity; it is not an independent authenticity
+signature. GitHub is the source of trust for every project. You can review the
+recipes and installer before confirming disk erasure.
+
+Catnip (when chosen) is cloned from **<https://github.com/TLia1/Catnip>** before
+erasure, and the target builds its `packaging/aur/catnip-git` recipe from that
+**same commit**: the build copy's `source` points at the fetched clone. The
+recipe is offered for review with the others.
+
 Source commits are recorded in `/root/penumbra-install/sources.txt` on the target.
 The Penumbra checkout remains at `~/Penumbra` for source upgrades. The initial
-Arch packages are in `~/.cache/penumbra-packages` and Pawth's build files are in
-`~/.cache/pawth-build` (Catnip's, when chosen, in `~/.cache/catnip-build`). See the [release guide](releases.md) for later upgrades and rollback.
+Arch packages are in `~/.cache/penumbra-packages`, Pawth's build files in
+`~/.cache/pawth-build` and Catnip's in `~/.cache/catnip-build`. See the
+[release guide](releases.md) for later upgrades and rollback.
 
-## Put the script in your Arch ISO
+## Put the installer in your Arch ISO
 
-Run these commands on your Arch build machine, where `archiso` is already
-installed. Use a **new profile/work directory** for this build. Building the ISO
-does not run the installer or partition anything.
+Run these commands from your Penumbra checkout on your Arch build machine, where
+`archiso` is already installed. Use a **new profile/work directory** for this
+build. Building the ISO does not run the installer or partition anything.
 
 ```bash
 mkdir -p ~/penumbra-iso
 cp -a /usr/share/archiso/configs/releng ~/penumbra-iso/profile
 
-install -Dm755 \
-  /home/lia/Documents/Codes-project/Penumbra/tools/install-arch.sh \
+install -Dm755 tools/install-arch.sh \
   ~/penumbra-iso/profile/airootfs/usr/local/bin/install-arch
+install -Dm644 tools/install-arch-tui.py \
+  ~/penumbra-iso/profile/airootfs/usr/local/lib/penumbra/install-arch-tui.py
 
-# ArchISO resets file modes: declare the executable permission in the profile.
+# ArchISO resets file modes: declare them in the profile.
 cat >> ~/penumbra-iso/profile/profiledef.sh <<'EOF'
 
 file_permissions["/usr/local/bin/install-arch"]="0:0:755"
+file_permissions["/usr/local/lib/penumbra/install-arch-tui.py"]="0:0:644"
 EOF
 
 # releng already provides most of these; ensure every installer tool is included.
 for pkg in arch-install-scripts curl git less iwd parted gptfdisk dosfstools \
-           e2fsprogs util-linux kbd efibootmgr python pciutils; do
+           e2fsprogs btrfs-progs util-linux kbd efibootmgr python pciutils; do
   grep -qxF "$pkg" ~/penumbra-iso/profile/packages.x86_64 || \
     printf '%s\n' "$pkg" >> ~/penumbra-iso/profile/packages.x86_64
 done
@@ -147,10 +293,11 @@ Boot the ISO in **UEFI mode**, then at its root prompt run:
 install-arch
 ```
 
-The installer does not auto-start or reboot. It displays the selected disk and
-requires typing `ERASE /dev/your-disk` exactly. Mounted disks, active mapped
-devices, and disks backing swap or loop devices are rejected. Test your ISO in
-a UEFI VM with a disposable virtual disk before using it on a physical machine.
+The installer does not auto-start or reboot. After the interface, it prints the
+selected disk and settings and requires typing `ERASE /dev/your-disk` exactly.
+Mounted disks, active mapped devices, and disks backing swap or loop devices are
+rejected. Test your ISO in a UEFI VM with a disposable virtual disk before using
+it on a physical machine.
 
 The profile uses ArchISO's documented `airootfs` overlay and `file_permissions`
 mechanism: [official profile documentation](https://github.com/archlinux/archiso/blob/master/docs/README.profile.rst).
@@ -158,58 +305,84 @@ See also [mkarchiso](https://man.archlinux.org/man/mkarchiso.1).
 
 ## Boot setup
 
-Before erasure, the installer asks which boot loader to install:
-
 | Choice | What it installs |
 |---|---|
-| **1) rEFInd** (default) | The `refind` package, as described below. |
-| **2) Catnip** | [Catnip](https://github.com/TLia1/Catnip), built from source as the new user. It needs `rustup`, which downloads Catnip's pinned Rust toolchain and its UEFI target (allow extra time and about 1.5 GiB); Pawth then builds with rustup's stable toolchain instead of Arch's `rust` package, which conflicts with `rustup`. |
+| **rEFInd** (default) | The `refind` package, with explicit entries. |
+| **GRUB** | The `grub` package; `grub-mkconfig` writes the menu. |
+| **Limine** | The `limine` package, with a pacman hook that keeps its EFI files current. |
+| **Catnip** | [Catnip](https://github.com/TLia1/Catnip), built from source as the new user. It needs `rustup`, which downloads Catnip's pinned Rust toolchain and its UEFI target (allow extra time and about 1.5 GiB); Pawth then builds with rustup's stable toolchain instead of Arch's `rust` package, which conflicts with `rustup`. |
 
-The EFI partition holds `vmlinuz-linux` and `initramfs-linux.img` either way, and
-both loaders get the Penumbra theme, a graphical entry with `splash` and a console
-recovery entry using the **installed root's UUID**.
+Every loader gets the Penumbra theme, a graphical entry with `splash` and a
+console recovery entry (`systemd.unit=multi-user.target`) for the chosen kernel,
+using the **installed root's UUID**. Each is also copied to the fallback path
+`/boot/EFI/BOOT/BOOTX64.EFI`. The installer attempts an NVRAM entry named
+"Penumbra (loader)"; if firmware rejects it, choose the disk's fallback boot
+option or the EFI file in firmware.
 
 ### rEFInd
 
-rEFInd has
-explicit graphical and console-recovery entries using the **installed root's
-UUID**, plus the Penumbra theme. Its main binary is
-`/boot/EFI/refind/refind_x64.efi`; a separate fallback copy lives at
-`/boot/EFI/BOOT/BOOTX64.EFI`. The installer attempts an NVRAM entry; if firmware
-rejects it, choose the disk's fallback boot option or the EFI file in firmware.
-Future rEFInd binary upgrades require refreshing both installed EFI copies from
-`/usr/share/refind/refind_x64.efi`.
+The main binary is `/boot/EFI/refind/refind_x64.efi`, with its own
+`refind.conf` and the theme in `themes/penumbra/`; the fallback copy has its own
+configuration. Future rEFInd binary upgrades require refreshing both installed
+EFI copies from `/usr/share/refind/refind_x64.efi`.
 
 Manual-entry icons use paths from the EFI partition root, with separate paths
 for the main and fallback copies. Menu labels use ASCII for rEFInd's built-in
 font. The relative paths inside the shared theme remain relative to rEFInd's
 directory. See [rEFInd's manual stanza documentation](https://www.rodsbooks.com/refind/configfile.html#stanzas).
 
+### GRUB
+
+`grub-install` runs twice, without touching NVRAM: once to
+`/boot/EFI/grub/grubx64.efi` and once with `--removable` for the fallback path.
+The theme goes to `/boot/grub/themes/penumbra/`. The installer appends its
+settings to `/etc/default/grub`: a 5-second timeout, `quiet splash`, the theme
+in the same `BEGIN/END PENUMBRA GRUB` block that `tools/install-boot.py` manages,
+and no separate microcode image (it is in the initramfs). The console recovery
+entry is `/etc/grub.d/41_penumbra_console`. Run `grub-mkconfig -o
+/boot/grub/grub.cfg` after changing either. After a `grub` package upgrade, run
+both `grub-install` commands again, as the Arch wiki recommends.
+
+### Limine
+
+Limine 12 reads `/boot/limine/limine.conf` (`/limine/limine.conf` on the EFI
+partition) from both its main copy, `/boot/EFI/limine/BOOTX64.EFI`, and the
+fallback copy. The file starts with the `BEGIN/END PENUMBRA LIMINE` appearance
+block that `tools/install-boot.py` manages (wallpaper in
+`/boot/limine/penumbra/`, colours), followed by the two entries. The pacman hook
+`/etc/pacman.d/hooks/95-penumbra-limine.hook` copies the new binary to both
+places when `limine` is upgraded.
+
 ### Catnip
 
 `catnipctl install --no-nvram --removable` copies Catnip to
-`/boot/EFI/catnip/catnipx64.efi` and to the fallback path
-`/boot/EFI/BOOT/BOOTX64.EFI`, along with Catnip's bundled themes. Penumbra's theme
-goes to `/boot/EFI/catnip/themes/penumbra/`, and the installer writes
-`/boot/EFI/catnip/catnip.toml`, which selects it with `display.theme = "penumbra"`, sets the
-two entries (the console one is a sub-entry of the main one), and hides the
-fallback copy from the menu. `catnipctl check` then reports any problem.
-The NVRAM entry is "Penumbra (Catnip)". The package's pacman hook keeps the ESP
-copy up to date when you rebuild Catnip; see Catnip's `docs/installing.md`.
+`/boot/EFI/catnip/catnipx64.efi` and to the fallback path, along with Catnip's
+bundled themes. Penumbra's theme goes to `/boot/EFI/catnip/themes/penumbra/`,
+and the installer writes `/boot/EFI/catnip/catnip.toml`, which selects it with
+`display.theme = "penumbra"`, sets the two entries (the console one is a
+sub-entry of the main one), and hides the fallback copy from the menu.
+`catnipctl check` then reports any problem. The package's pacman hook keeps the
+ESP copy up to date when you rebuild Catnip; see Catnip's `docs/installing.md`.
+With snapshots on, Catnip also lists them (see
+[Btrfs and snapshots](#btrfs-and-snapshots)).
 
 ### Plymouth
 
 Plymouth uses Penumbra's theme and a `systemd` mkinitcpio configuration with
-`plymouth`, `microcode` and `kms` hooks. `mkinitcpio -P` regenerates the initramfs;
-the installer checks that it contains the theme. CPU microcode is included in
-the initramfs, so the boot entries do not need a separate microcode image.
+`plymouth`, `microcode` and `kms` hooks (and `sd-catnip-overlay` for Catnip
+snapshots). `mkinitcpio -P` regenerates the initramfs; the installer checks that
+it contains the theme. CPU microcode is included in the initramfs, so the boot
+entries do not need a separate microcode image.
 See [Plymouth](https://wiki.archlinux.org/title/Plymouth) and
 [microcode](https://wiki.archlinux.org/title/Microcode).
 
 ## If installation stops
 
-The script stops on command failure and never reboots automatically. After
-partitioning, it leaves the target mounted at `/mnt/penumbra` so you can inspect
+Leaving the interface (**Q**, or Ctrl-C) changes nothing, and nothing is written
+to a disk before you type the erase confirmation.
+
+After partitioning, the script stops on command failure and never reboots
+automatically. It leaves the target mounted at `/mnt/penumbra` so you can inspect
 it. It disables only the swap partition it activated. The base package manager
 log is `/mnt/penumbra/var/log/pacman.log`.
 
