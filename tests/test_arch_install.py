@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-INSTALLER = ROOT / 'tools/install-arch.sh'
+INSTALLER = ROOT / 'tools/penumbra-install.sh'
 
 
 def bash(script, *, stdin='', env=None, installer=INSTALLER):
@@ -71,16 +71,19 @@ class ArchInstaller(unittest.TestCase):
             git('add', '.')
             git('commit', '-qm', 'companion release')
             companion = git('rev-parse', 'HEAD')
+            git('tag', 'v1.0.0')
             git('commit', '--allow-empty', '-qm', 'development')
 
-            env.update(EXPECTED=pinned, PAWTH_REF=companion, DESKTOP=desktop.as_uri(), COMPANION=pawth.as_uri())
-            check = bash("""
-                trap '[[ -z $WORK ]] || rm -rf -- "$WORK"' EXIT
-                PENUMBRA_REF=$RELEASE_TAG PENUMBRA_URL=$DESKTOP PAWTH_URL=$COMPANION
-                fetch_sources
-                [[ $PENUMBRA_COMMIT == "$EXPECTED" && $PAWTH_COMMIT == "$PAWTH_REF" ]]
-            """, env=env)
-            self.assertEqual(check.returncode, 0, check.stderr)
+            env.update(EXPECTED=pinned, COMPANION_COMMIT=companion, DESKTOP=desktop.as_uri(), COMPANION=pawth.as_uri())
+            for ref in ('v1.0.0', companion):
+                with self.subTest(pawth_ref=ref):
+                    check = bash("""
+                        trap '[[ -z $WORK ]] || rm -rf -- "$WORK"' EXIT
+                        PENUMBRA_REF=$RELEASE_TAG PENUMBRA_URL=$DESKTOP PAWTH_URL=$COMPANION
+                        fetch_sources
+                        [[ $PENUMBRA_COMMIT == "$EXPECTED" && $PAWTH_COMMIT == "$COMPANION_COMMIT" ]]
+                    """, env={**env, 'PAWTH_REF': ref})
+                    self.assertEqual(check.returncode, 0, check.stderr)
             # Dolphin needs no Pawth download; a boot loader without a theme stops before erasure.
             check = bash("""
                 trap '[[ -z $WORK ]] || rm -rf -- "$WORK"' EXIT
@@ -342,7 +345,7 @@ cat "$HOME/calls"
             self.assertTrue((Path(directory) / '.config/systemd/user/sockets.target.wants/gnome-keyring-daemon.socket').is_symlink())
 
 
-    # ─── Settings from install-arch-tui.py ───
+    # ─── Settings from penumbra-install-tui.py ───
 
     GOOD_SETTINGS = dict(
         DISK='/dev/testdisk', ROOT_FS='btrfs', SNAPSHOTS='yes', SWAP_MODE='partition', SWAP_GIB='8',
@@ -350,7 +353,7 @@ cat "$HOME/calls"
         SOF_FIRMWARE='yes', PRINTING='no', TIMEZONE='UTC', LOCALE='en_US.UTF-8', KEYMAP='us',
         LAYOUT='us', HOSTNAME='penumbra', DESKTOP_USER='penumbratest', SUDO_USER_ENABLED='yes',
         LOGIN_SHELL='fish', FILE_MANAGER='pawth', EDITOR_CONFIG='yes', EXTRA_PACKAGES='bat git-delta',
-        PENUMBRA_REF='v0.2.0', PAWTH_REF='03f9dce408753fecc090833ec573255a5093a225', CATNIP_REF='main')
+        PENUMBRA_REF='v1.0.0', PAWTH_REF='v1.0.0', CATNIP_REF='v1.0.0')
 
     # Validation reads only inventories: the disk, keymap and size checks are mocked.
     VALIDATION_MOCKS = """

@@ -1,4 +1,4 @@
-"""The install-arch interface: its rules match the shell installer's, and a scripted demo run
+"""The penumbra-install interface: its rules match the shell installer's, and a scripted demo run
 writes settings the installer accepts. Nothing here touches a disk or needs root."""
 import fcntl
 import importlib.util
@@ -14,8 +14,8 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-INSTALLER = ROOT / 'tools/install-arch.sh'
-spec = importlib.util.spec_from_file_location('install_arch_tui', ROOT / 'tools/install-arch-tui.py')
+INSTALLER = ROOT / 'tools/penumbra-install.sh'
+spec = importlib.util.spec_from_file_location('penumbra_install_tui', ROOT / 'tools/penumbra-install-tui.py')
 tui = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tui)
 
@@ -30,7 +30,7 @@ def drive(keys, output, rows=24, cols=80):
     pid, fd = pty.fork()
     if pid == 0:
         os.environ['TERM'] = 'xterm-256color'
-        os.execvp('python3', ['python3', str(ROOT / 'tools/install-arch-tui.py'), '--demo', '--output', output])
+        os.execvp('python3', ['python3', str(ROOT / 'tools/penumbra-install-tui.py'), '--demo', '--output', output])
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', rows, cols, 0, 0))
 
     def drain(seconds):
@@ -65,11 +65,11 @@ class InstallerInterface(unittest.TestCase):
         self.assertEqual(tuple(result.stdout.split()), tui.SETTING_KEYS)
 
     def test_demo_defaults_match_the_installer_pins(self):
-        # install-arch passes these; the defaults only serve --demo, but should not drift.
-        result = bash('printf "%s\\n" "$RELEASE_TAG" "$PAWTH_RELEASE_COMMIT" "$CATNIP_DEFAULT_REF" '
+        # penumbra-install passes these; the defaults only serve --demo, but should not drift.
+        result = bash('printf "%s\\n" "$RELEASE_TAG" "$PAWTH_RELEASE_TAG" "$CATNIP_RELEASE_TAG" '
                       '"$PENUMBRA_URL" "$PAWTH_URL" "$CATNIP_URL"')
         args = tui.parse_args(['--demo'])
-        self.assertEqual(result.stdout.split(), [args.release_tag, args.pawth_commit, args.catnip_default,
+        self.assertEqual(result.stdout.split(), [args.release_tag, args.pawth_tag, args.catnip_tag,
                                                  args.penumbra_url, args.pawth_url, args.catnip_url])
 
     def test_refs_are_validated_like_the_installer(self):

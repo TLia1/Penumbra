@@ -1,6 +1,6 @@
 # Penumbra releases on Arch
 
-Each release has a source tag such as `v0.1.0` and four local pacman packages.
+Each release has a source tag such as `v1.0.0` and four local pacman packages.
 `penumbra-desktop` contains the shell, helpers, wallpapers, greeter and stock
 configuration. Add `penumbra-apps` for application themes and file manager
 actions, `penumbra-editor` for Neovim, and `penumbra-boot` for the optional
@@ -40,7 +40,7 @@ backups identify the files changed before the interruption.
 git clone https://github.com/TLia1/Panumbra.git Penumbra
 cd Penumbra
 git fetch --tags
-git switch --detach v0.1.0
+git switch --detach v1.0.0
 ./install.sh
 ```
 
@@ -85,10 +85,11 @@ That installer predates version receipts. After it succeeds, remove
 
 ## Cutting the next release
 
-Update `VERSION`, the standalone `RELEASE_TAG` in `tools/install-arch.sh` and
-these migration notes together. Pin the matching Pawth commit in that script.
-Copy both to the defaults of `tools/install-arch-tui.py`, which only its `--demo`
-uses; `tests/test_arch_tui.py` fails while they differ.
+Update `VERSION`, the standalone `RELEASE_TAG` in `tools/penumbra-install.sh` and
+these migration notes together. In the same script, set `PAWTH_RELEASE_TAG` and
+`CATNIP_RELEASE_TAG` to the published Pawth and Catnip releases to install by
+default. Copy the three tags to the defaults of `tools/penumbra-install-tui.py`,
+which only its `--demo` uses; `tests/test_arch_tui.py` fails while they differ.
 Document moves, retired stock files and any preference conversions in both
 directions, and implement them in the installer before tagging.
 

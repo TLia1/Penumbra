@@ -11,7 +11,7 @@ Penumbra is a Wayland desktop bundle for Arch Linux and derivatives. MangoWM man
 | `.github/workflows/ci.yml` | GitHub Actions workflow: installs the Arch test toolchain, runs Python and Node tests, runs ShellCheck, builds packages, checks installer compatibility and release pins, and publishes packages for version tags. |
 | `.gitignore` | Excludes Python bytecode caches and local `dist/arch` package build output. |
 | `README.md` | Project introduction, installation paths, first-login shortcuts, preview links, and guide index. |
-| `VERSION` | Current source release version (`0.2.0` in this checkout); package and ISO builders use it for release tagging. |
+| `VERSION` | Current source release version (`1.0.0` in this checkout); package and ISO builders use it for release tagging. |
 | `install.sh` | Main source installer and uninstaller. Detects or accepts a distribution, installs packages, applies user and system files, substitutes settings placeholders, backs up changes, offers optional boot integration, and supports preview/partial-install modes. |
 | `EXTENDING.md` | Developer guide for distribution ports, installer settings, Quickshell features, palette changes, generated files, and pre-commit workflow. |
 
@@ -42,10 +42,10 @@ Penumbra is a Wayland desktop bundle for Arch Linux and derivatives. MangoWM man
 | `tools/build-shaders.py` | Compiles the GLSL fragment shader sources into Qt `.qsb` shader binaries used by Quickshell. |
 | `tools/build-wallpapers.py` | Converts wallpaper SVGs to PNGs and generates the transparent scene layers and placement data used for animated wallpapers; name wallpapers to rebuild only those. |
 | `tools/draw-umbra.py` | Generates `assets/wallpaper-umbra.svg` (ridges, trees and ripples from seeded noise); edit it rather than the SVG. |
-| `tools/install-arch.sh` | Fresh-install script for a UEFI-booted Arch ISO. It validates the settings chosen in `install-arch-tui.py`, partitions and formats the selected disk after a typed confirmation, installs Arch, the chosen boot loader and Penumbra, and is tested separately from the normal desktop installer. |
-| `tools/install-arch-tui.py` | Full-screen curses interface for `install-arch.sh`: disk, filesystem, boot loader, drivers, account, file manager, additional packages and source revisions. It only writes a settings file; `--demo` previews it with invented disks. |
 | `tools/install-boot.py` | Applies and restores optional boot themes through guarded, backed-up transactions; it does not install bootloaders or write boot sectors. |
 | `tools/install-neovim.sh` | Installs only the Neovim configuration and backs up any configuration it replaces. |
+| `tools/penumbra-install.sh` | Fresh-install script for a UEFI-booted Arch ISO. It validates the settings chosen in `penumbra-install-tui.py`, partitions and formats the selected disk after a typed confirmation, installs Arch, the chosen boot loader and Penumbra, and is tested separately from the normal desktop installer. |
+| `tools/penumbra-install-tui.py` | Full-screen curses interface for `penumbra-install.sh`: disk, filesystem, boot loader, drivers, account, file manager, additional packages and source revisions. It only writes a settings file; `--demo` previews it with invented disks. |
 | `tools/preview-polish.py` | Captures selected Quickshell components with deterministic sample data for visual review. |
 | `tools/preview-widgets.py` | Runs the QML preview harness for shell widgets using offline sample services/data. |
 | `tools/render-install.py` | Renders the stock files with the selected palette before the installer compares them with destination files. |
@@ -473,7 +473,7 @@ The test suite uses Python's `unittest`; JavaScript shell logic is exercised wit
 |---|---|
 | `tests/__main__.py` | Runs unittest discovery when the `tests` directory is executed as a Python package/script. |
 | `tests/test_arch_install.py` | Arch ISO installer guards, settings validation, generated boot/snapshot configuration and offline setup paths without mounting or modifying disks. |
-| `tests/test_arch_tui.py` | Arch installer interface: validation kept in step with `install-arch.sh`, and demo runs driven through a pseudo-terminal. |
+| `tests/test_arch_tui.py` | Arch installer interface: validation kept in step with `penumbra-install.sh`, and demo runs driven through a pseudo-terminal. |
 | `tests/test_artwork.py` | Wallpaper recolouring and coordinated still/animated/lock-screen artwork. |
 | `tests/test_boot.py` | Boot-theme parsing, transaction, safety guards, and recovery without writing to the host boot files. |
 | `tests/test_displays.py` | Display discovery and temporary mode trials with isolated compositor/config state. |

@@ -149,6 +149,6 @@ class InstallPlan(unittest.TestCase):
 
     def test_archiso_user_phase_opens_pawth(self):
         self.prepare_entry('io.github.TLia1.Pawth')
-        self.run_in_home('bash', '-c', 'source "$1/tools/install-arch.sh"; DESKTOP_USER=desktop; LAYOUT=us; '
+        self.run_in_home('bash', '-c', 'source "$1/tools/penumbra-install.sh"; DESKTOP_USER=desktop; LAYOUT=us; '
                          'configure_desktop_user "$1" "$HOME"', '_', ROOT)
         self.open_from_installed_binding('io.github.TLia1.Pawth', self.home / '.config')

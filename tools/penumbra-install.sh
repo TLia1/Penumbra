@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # Run from a UEFI-booted Arch ISO. This script ERASES ONE WHOLE DISK after confirmation.
-# Its settings come from install-arch-tui.py, a full-screen interface installed beside it;
+# Its settings come from penumbra-install-tui.py, a full-screen interface installed beside it;
 # this script checks every value again before using it.
 set -Eeuo pipefail
 
 PENUMBRA_URL=https://github.com/TLia1/Panumbra.git
 PAWTH_URL=https://github.com/TLia1/Pawth.git
 CATNIP_URL=https://github.com/TLia1/Catnip.git
-CATNIP_DEFAULT_REF=main
-# Standalone ArchISO copies carry the release pins with them.
-RELEASE_TAG=v0.2.0
-PAWTH_RELEASE_COMMIT=03f9dce408753fecc090833ec573255a5093a225
+# The releases installed by default. Standalone ArchISO copies carry these pins with them.
+RELEASE_TAG=v1.0.0
+PAWTH_RELEASE_TAG=v1.0.0
+CATNIP_RELEASE_TAG=v1.0.0
 TARGET=/mnt/penumbra
-TUI_NAME=install-arch-tui.py
+TUI_NAME=penumbra-install-tui.py
 # Where an ArchISO profile installs the interface, when it is not beside this script.
 TUI_DIRS=(/usr/local/lib/penumbra)
 # Package names are checked against a private copy of the repository databases (with multilib).
@@ -31,7 +31,7 @@ PAWTH_COMMIT=''
 # Set by detect_graphics.
 GPU_INTEL=0 GPU_AMD=0 GPU_NVIDIA=0 GPU_EARLY_MODULES=''
 
-# The settings install-arch-tui.py writes, one KEY=VALUE per line. The interface starts from
+# The settings penumbra-install-tui.py writes, one KEY=VALUE per line. The interface starts from
 # these defaults; validate_settings checks every value it returns. The source refs default in main.
 USER_SETTINGS=(DISK ROOT_FS SNAPSHOTS SWAP_MODE SWAP_GIB KERNEL BOOTLOADER GPU_NVIDIA_DRIVER
     GPU_VIDEO_ACCEL SOF_FIRMWARE PRINTING TIMEZONE LOCALE KEYMAP LAYOUT HOSTNAME DESKTOP_USER
@@ -74,18 +74,19 @@ ask() {
     [[ ${reply,,} == y || ${reply,,} == yes ]]
 }
 usage() {
-    cat <<'EOF'
-Usage: install-arch [--penumbra-ref BRANCH_OR_TAG] [--pawth-ref BRANCH_TAG_OR_COMMIT]
-                    [--catnip-ref BRANCH_OR_TAG]
+    cat <<EOF
+Usage: penumbra-install [--penumbra-ref BRANCH_OR_TAG] [--pawth-ref BRANCH_TAG_OR_COMMIT]
+                        [--catnip-ref BRANCH_OR_TAG]
 
 Interactive x86_64 UEFI installation from ArchISO. Erases a whole disk and creates:
   1 GiB FAT32 EFI /boot, an optional swap partition, remaining space ext4 or btrfs /.
-A full-screen interface (install-arch-tui.py, beside this script or in
+A full-screen interface (penumbra-install-tui.py, beside this script or in
 /usr/local/lib/penumbra) asks for the network, disk, filesystem, snapshots, swap,
 kernel, boot loader (rEFInd, GRUB, Limine, or Catnip built from source), graphics
 drivers, hardware support, locale, keyboard, hostname, user, file manager
 (Pawth or Dolphin), additional packages and the Penumbra, Pawth and Catnip
-revisions. The --*-ref options preselect a revision there.
+revisions: by default Penumbra $RELEASE_TAG, Pawth $PAWTH_RELEASE_TAG and Catnip $CATNIP_RELEASE_TAG.
+The --*-ref options preselect another revision there.
 
 Sources are downloaded and checked, and every package name is looked up in the
 Arch repositories, before you type the erase confirmation. Passwords are asked
@@ -169,10 +170,10 @@ find_tui() {
 run_tui() {
     local tui status=0
     PHASE=settings
-    tui=$(find_tui) || die "$TUI_NAME is missing: install it beside install-arch or in ${TUI_DIRS[0]} (see docs/archiso.md)."
+    tui=$(find_tui) || die "$TUI_NAME is missing: install it beside penumbra-install or in ${TUI_DIRS[0]} (see docs/archiso.md)."
     python3 -c 'import curses' 2>/dev/null || die 'Python curses is missing from this ISO.'
     python3 "$tui" --installer "$SELF" --output "$WORK/settings" \
-        --release-tag "$RELEASE_TAG" --pawth-commit "$PAWTH_RELEASE_COMMIT" --catnip-default "$CATNIP_DEFAULT_REF" \
+        --release-tag "$RELEASE_TAG" --pawth-tag "$PAWTH_RELEASE_TAG" --catnip-tag "$CATNIP_RELEASE_TAG" \
         --penumbra-url "$PENUMBRA_URL" --pawth-url "$PAWTH_URL" --catnip-url "$CATNIP_URL" \
         --penumbra-ref "$PENUMBRA_REF" --pawth-ref "$PAWTH_REF" --catnip-ref "$CATNIP_REF" \
         --gpu "intel=$GPU_INTEL,amd=$GPU_AMD,nvidia=$GPU_NVIDIA" || status=$?
@@ -691,15 +692,15 @@ fetch_pawth() {
     mkdir "$WORK/pawth-build"
     cp "$WORK/Pawth/build-aux/PKGBUILD" "$WORK/pawth-build/PKGBUILD.upstream"
     cp "$WORK/pawth-build/PKGBUILD.upstream" "$WORK/pawth-build/PKGBUILD"
-    # The published recipe currently references a nonexistent v1.0.0 tag. Build its matching
-    # fetched source instead, without executing a GitHub PKGBUILD as root or trusting SKIP.
+    # The published recipe downloads its release's tarball without a checksum (SKIP), whatever
+    # revision was chosen. Build the source fetched with it instead, checked by its checksum.
     git -C "$WORK/Pawth" archive --format=tar.gz --prefix="Pawth-$PAWTH_COMMIT/" \
         -o "$WORK/pawth-build/pawth-$PAWTH_COMMIT.tar.gz" HEAD
     local checksum
     checksum=$(sha256sum "$WORK/pawth-build/pawth-$PAWTH_COMMIT.tar.gz")
     cat >> "$WORK/pawth-build/PKGBUILD" <<EOF
 
-# install-arch: use a verified local snapshot of the same GitHub commit as this recipe.
+# penumbra-install: use a verified local snapshot of the same GitHub commit as this recipe.
 source=('pawth-$PAWTH_COMMIT.tar.gz')
 sha256sums=('${checksum%% *}')
 _srcdir='Pawth-$PAWTH_COMMIT'
@@ -825,9 +826,9 @@ install_base() {
     for key in "${TARGET_SETTINGS[@]}"; do
         printf '%s=%q\n' "$key" "${!key}"
     done > "$TARGET/root/penumbra-install/settings"
-    install -m 700 "$SELF" "$TARGET/root/penumbra-install/install-arch.sh"
+    install -m 700 "$SELF" "$TARGET/root/penumbra-install/penumbra-install.sh"
     PHASE='system configuration and desktop installation'
-    arch-chroot "$TARGET" /bin/bash /root/penumbra-install/install-arch.sh --inside-chroot
+    arch-chroot "$TARGET" /bin/bash /root/penumbra-install/penumbra-install.sh --inside-chroot
 }
 
 register_boot_entry() {
@@ -977,7 +978,7 @@ build_catnip() {
     PHASE='building Catnip'
     mv /root/penumbra-install/catnip-build "$build"
     # Build the commit fetched and shown before erasure, not whatever GitHub has now.
-    printf '\n# install-arch: build the commit fetched before disk erasure.\nsource=("Catnip::git+file://%s/Catnip.git#commit=%s")\n' \
+    printf '\n# penumbra-install: build the commit fetched before disk erasure.\nsource=("Catnip::git+file://%s/Catnip.git#commit=%s")\n' \
         "$build" "$CATNIP_COMMIT" >> "$build/PKGBUILD"
     chown -R "$DESKTOP_USER:$DESKTOP_USER" "$build"
     makepkg_deps "$build" catnip
@@ -1196,7 +1197,7 @@ configure_snapshots() {
 }
 
 main() {
-    PENUMBRA_REF=$RELEASE_TAG PAWTH_REF=$PAWTH_RELEASE_COMMIT CATNIP_REF=$CATNIP_DEFAULT_REF
+    PENUMBRA_REF=$RELEASE_TAG PAWTH_REF=$PAWTH_RELEASE_TAG CATNIP_REF=$CATNIP_RELEASE_TAG
     SELF=$(readlink -f -- "${BASH_SOURCE[0]}")
     while (( $# )); do
         case $1 in
@@ -1240,7 +1241,7 @@ main() {
     say 'Looking up every package in the Arch repositories'
     planned_packages
     check_repo_packages "${PLANNED_PACKAGES[@]}" \
-        || die 'Change the package selection and run install-arch again. No disk has been erased.'
+        || die 'Change the package selection and run penumbra-install again. No disk has been erased.'
     fetch_sources
     partition_disk
     install_base

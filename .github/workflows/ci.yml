@@ -34,7 +34,7 @@ jobs:
         shell: bash
         run: |
           version=$(cat VERSION)
-          source tools/install-arch.sh
+          source tools/penumbra-install.sh
           [[ $RELEASE_TAG == "v$version" ]]
           if [[ $GITHUB_REF == refs/tags/v* ]]; then [[ $GITHUB_REF_NAME == "$RELEASE_TAG" ]]; fi
           cd "$PENUMBRA_TEST_PACKAGES"

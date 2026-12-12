@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Full-screen interface for tools/install-arch.sh: it collects the installation settings.
+"""Full-screen interface for tools/penumbra-install.sh: it collects the installation settings.
 
-It changes nothing on disk. install-arch runs it as root on the Arch ISO, reads the settings it
+It changes nothing on disk. penumbra-install runs it as root on the Arch ISO, reads the settings it
 writes (one KEY=VALUE per line), checks each one again, downloads the sources and asks for the
 typed disk-erasure confirmation itself. Only the standard library is used: the stock ArchISO has
 Python and ncurses, but no dialog program.
 
 Preview it anywhere, without root and without touching a disk:
 
-    python3 tools/install-arch-tui.py --demo
+    python3 tools/penumbra-install-tui.py --demo
 """
 import argparse
 from collections import namedtuple
@@ -28,16 +28,16 @@ import time
 EXIT_QUIT = 3
 MIN_W, MIN_H = 64, 18
 GIB = 1024 ** 3
-MIN_ROOT_GIB = 32  # Plus the 1 GiB EFI partition; install-arch checks the same.
+MIN_ROOT_GIB = 32  # Plus the 1 GiB EFI partition; penumbra-install checks the same.
 
-# The keys install-arch reads, in order. Values never contain a newline.
+# The keys penumbra-install reads, in order. Values never contain a newline.
 SETTING_KEYS = ('DISK', 'ROOT_FS', 'SNAPSHOTS', 'SWAP_MODE', 'SWAP_GIB', 'KERNEL', 'BOOTLOADER',
                 'GPU_NVIDIA_DRIVER', 'GPU_VIDEO_ACCEL', 'SOF_FIRMWARE', 'PRINTING',
                 'TIMEZONE', 'LOCALE', 'KEYMAP', 'LAYOUT', 'HOSTNAME', 'DESKTOP_USER',
                 'SUDO_USER_ENABLED', 'LOGIN_SHELL', 'FILE_MANAGER', 'EDITOR_CONFIG',
                 'EXTRA_PACKAGES', 'PENUMBRA_REF', 'PAWTH_REF', 'CATNIP_REF')
 
-# ─── Validation (install-arch's validate_settings checks the same rules again) ──
+# ─── Validation (penumbra-install's validate_settings checks the same rules again) ──
 
 HOSTNAME_RE = re.compile(r'[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?')
 USER_RE = re.compile(r'[a-z_][a-z0-9_-]{0,30}')
@@ -143,7 +143,7 @@ def serialize(values):
 
 Option = namedtuple('Option', 'key label desc disabled', defaults=('', None))
 Disk = namedtuple('Disk', 'path size model tran removable children problem')
-Project = namedtuple('Project', 'key name url pinned pinned_label commit_ok')
+Project = namedtuple('Project', 'key name url release commit_ok')
 
 BOOTLOADERS = [
     Option('refind', 'rEFInd',
@@ -254,7 +254,7 @@ def yes_no(yes_label, yes_desc, no_label, no_desc):
 # ─── The live system ─────────────────────────────────────────────────────────
 
 class System:
-    """What the interface reads from the live ISO, plus install-arch's read-only checks."""
+    """What the interface reads from the live ISO, plus penumbra-install's read-only checks."""
     demo = False
 
     def __init__(self, installer):
@@ -280,7 +280,7 @@ class System:
         return disks
 
     def check_disk(self, path):
-        """None when install-arch accepts the disk, else its reason."""
+        """None when penumbra-install accepts the disk, else its reason."""
         result = self.run(self.installer, '--check-disk', path)
         if result.returncode == 0:
             return None
@@ -444,7 +444,7 @@ class DemoSystem(System):
 
     def remote_refs(self, url):
         time.sleep(0.4)
-        return ['v0.1.0', 'v0.2.0', 'v0.10.0-rc1'], ['main', 'mango-only', 'next']
+        return ['v0.1.0', 'v0.2.0', 'v1.0.0'], ['main', 'mango-only', 'next']
 
 
 # ─── Drawing ─────────────────────────────────────────────────────────────────
@@ -1067,12 +1067,9 @@ class App:
             if name in self.gpu:
                 self.gpu[name] = value == '1'
         self.projects = {
-            'PENUMBRA_REF': Project('PENUMBRA_REF', 'Penumbra', args.penumbra_url, args.release_tag,
-                                    f'Release {args.release_tag}', False),
-            'PAWTH_REF': Project('PAWTH_REF', 'Pawth', args.pawth_url, args.pawth_commit,
-                                 f'Commit {args.pawth_commit[:7]}, tested with this release', True),
-            'CATNIP_REF': Project('CATNIP_REF', 'Catnip', args.catnip_url, args.catnip_default,
-                                  f'Branch {args.catnip_default}', False),
+            'PENUMBRA_REF': Project('PENUMBRA_REF', 'Penumbra', args.penumbra_url, args.release_tag, False),
+            'PAWTH_REF': Project('PAWTH_REF', 'Pawth', args.pawth_url, args.pawth_tag, True),
+            'CATNIP_REF': Project('CATNIP_REF', 'Catnip', args.catnip_url, args.catnip_tag, False),
         }
         self.s = {
             'DISK': '', 'ROOT_FS': 'ext4', 'SNAPSHOTS': 'no', 'SWAP_MODE': 'partition', 'SWAP_GIB': '8',
@@ -1084,8 +1081,8 @@ class App:
             'LOGIN_SHELL': 'fish', 'FILE_MANAGER': 'pawth', 'EDITOR_CONFIG': 'yes',
             'EXTRA_PACKAGES': '',
             'PENUMBRA_REF': args.penumbra_ref or args.release_tag,
-            'PAWTH_REF': args.pawth_ref or args.pawth_commit,
-            'CATNIP_REF': args.catnip_ref or args.catnip_default,
+            'PAWTH_REF': args.pawth_ref or args.pawth_tag,
+            'CATNIP_REF': args.catnip_ref or args.catnip_tag,
         }
         self.disk = None
         self.layout_follows_keymap = True
@@ -1107,8 +1104,8 @@ class App:
 
     def ref_label(self, key):
         project, ref = self.projects[key], self.s[key]
-        if ref == project.pinned:
-            return project.pinned_label.split(',')[0] + (' (pinned)' if key != 'CATNIP_REF' else ' (default)')
+        if ref == project.release:
+            return f'Release {ref} (default)'
         if COMMIT_RE.fullmatch(ref):
             return f'Commit {ref[:10]}'
         return ref
@@ -1555,8 +1552,8 @@ class App:
             if names:
                 self.ui.busy(f'Looking up {len(names)} package(s) in the Arch repositories...')
                 ok, why = self.system.check_packages(names)
-                if not ok and self.ui.confirm('Packages not found', f'{why}\n\nChange the selection? install-arch '
-                                              'checks again before erasing anything.', 'Change', 'Keep',
+                if not ok and self.ui.confirm('Packages not found', f'{why}\n\nChange the selection? '
+                                              'penumbra-install checks again before erasing anything.', 'Change', 'Keep',
                                               default=True, kind='warn'):
                     continue
             self.s['EXTRA_PACKAGES'] = ' '.join(names)
@@ -1566,14 +1563,14 @@ class App:
         project = self.projects[key]
         kinds = 'branch, tag or commit' if project.commit_ok else 'branch or tag'
         choice = self.ui.choose(f'{project.name} revision', [
-            Option('pinned', project.pinned_label + (' (recommended)' if key != 'CATNIP_REF' else ''),
-                   'The revision this installer release was made with.'),
+            Option('release', f'Release {project.release} (recommended)',
+                   'The release this installer was made with.'),
             Option('list', 'Choose a branch or tag published on GitHub', f'Lists the branches and tags of {project.url}.'),
             Option('type', f'Type a {kinds}', 'For a revision that is not listed, such as a commit.' if project.commit_ok
                    else 'For example a branch you are testing.'),
         ], intro=f'Now: {self.ref_label(key)}.', radio=False)
-        if choice == 'pinned':
-            self.s[key] = project.pinned
+        if choice == 'release':
+            self.s[key] = project.release
         elif choice == 'list':
             self.ui.busy(f'Asking GitHub for the branches and tags of {project.name}...')
             try:
@@ -1669,7 +1666,7 @@ class App:
         lines.append((f'{"Sources":<13}{", ".join(sources)}', ''))
         lines.append(('', ''))
         lines += [(line, 'dim') for line in wrap(
-            'Next, without changing any disk: install-arch looks up every package in the Arch repositories, '
+            'Next, without changing any disk: penumbra-install looks up every package in the Arch repositories, '
             'downloads and checks the sources, and offers to show the build recipes. Then it asks you to type '
             f'ERASE {s["DISK"]} before partitioning. The passwords for root and {s["DESKTOP_USER"]} are asked '
             'next, by passwd on the new system; after them the installation runs on its own.', 76)]
@@ -1691,13 +1688,13 @@ class App:
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--installer', help='install-arch.sh, for its read-only disk and package checks')
+    parser.add_argument('--installer', help='penumbra-install.sh, for its read-only disk and package checks')
     parser.add_argument('--output', help='where to write the settings (KEY=VALUE lines)')
     parser.add_argument('--demo', action='store_true', help='preview with invented disks; changes nothing')
     parser.add_argument('--gpu', default=None, help='detected vendors, e.g. intel=1,amd=0,nvidia=1')
-    parser.add_argument('--release-tag', default='v0.2.0')
-    parser.add_argument('--pawth-commit', default='03f9dce408753fecc090833ec573255a5093a225')
-    parser.add_argument('--catnip-default', default='main')
+    parser.add_argument('--release-tag', default='v1.0.0')
+    parser.add_argument('--pawth-tag', default='v1.0.0')
+    parser.add_argument('--catnip-tag', default='v1.0.0')
     parser.add_argument('--penumbra-url', default='https://github.com/TLia1/Panumbra.git')
     parser.add_argument('--pawth-url', default='https://github.com/TLia1/Pawth.git')
     parser.add_argument('--catnip-url', default='https://github.com/TLia1/Catnip.git')

@@ -1,6 +1,6 @@
 # Install Arch Linux with Penumbra
 
-`tools/install-arch.sh` installs Arch Linux and Penumbra on a **64-bit x86 UEFI
+`tools/penumbra-install.sh` installs Arch Linux and Penumbra on a **64-bit x86 UEFI
 machine booted from ArchISO**, with Secure Boot disabled. It **erases one whole
 disk**. It does not preserve Windows, other installations or existing partitions.
 
@@ -9,10 +9,10 @@ It has two parts, which must be copied to the ISO together (see
 
 | File | Role |
 |---|---|
-| `tools/install-arch.sh` | The installer itself: checks, partitioning, installation and the chroot stage. Installed as `install-arch`. |
-| `tools/install-arch-tui.py` | The full-screen settings interface. It only writes a settings file; it never touches a disk. Python's standard library only (curses), since the stock ISO has Python but no `dialog`. Found beside `install-arch` or in `/usr/local/lib/penumbra/`. |
+| `tools/penumbra-install.sh` | The installer itself: checks, partitioning, installation and the chroot stage. Installed as `penumbra-install`. |
+| `tools/penumbra-install-tui.py` | The full-screen settings interface. It only writes a settings file; it never touches a disk. Python's standard library only (curses), since the stock ISO has Python but no `dialog`. Found beside `penumbra-install` or in `/usr/local/lib/penumbra/`. |
 
-`install-arch` runs the interface, then checks **every** setting again itself,
+`penumbra-install` runs the interface, then checks **every** setting again itself,
 reads the settings file as plain `KEY=VALUE` text (it is never executed), looks
 up every package in the Arch repositories and downloads the sources. Only then
 does it show the final summary and ask you to type `ERASE /dev/your-disk`.
@@ -20,6 +20,12 @@ does it show the final summary and ask you to type `ERASE /dev/your-disk`.
 Root and user passwords are entered directly into `passwd` on the new system,
 at the start of the chroot stage, never stored in arguments or a settings file.
 Everything after the passwords runs without questions.
+
+> **Two commands are named `penumbra-install`.** On the ISO, it is this
+> installer, which erases a disk; it refuses to run anywhere but on ArchISO. On
+> an installed system, it is the command of the `penumbra-desktop` package, which
+> applies or updates the desktop and never touches partitions (see the
+> [release guide](releases.md)).
 
 ## The interface
 
@@ -52,7 +58,7 @@ Preview the interface on any Linux machine. The demo invents disks and changes
 nothing, then prints the settings it would have passed to the installer:
 
 ```bash
-python3 tools/install-arch-tui.py --demo
+python3 tools/penumbra-install-tui.py --demo
 ```
 
 The terminal must be at least 64×18; the Linux console's 80×25 is enough.
@@ -81,7 +87,7 @@ The terminal must be at least 64×18; the Linux console's 80×25 is enough.
 | | Desktop keyboard | Searchable list of layouts, or several such as `us,fr` |
 | | Neovim setup | On by default (`penumbra-editor`) |
 | | Additional packages | See [Additional packages](#additional-packages) |
-| Sources | Penumbra, Pawth, Catnip | The pinned revision, a branch or tag listed from GitHub, or one you type (see [Choose the revisions](#choose-the-revisions)) |
+| Sources | Penumbra, Pawth, Catnip | The pinned release, a branch or tag listed from GitHub, or one you type (see [Choose the revisions](#choose-the-revisions)) |
 
 Choosing **no sudo** never grants that user temporary sudo privileges; the root
 password administers the system instead.
@@ -196,7 +202,7 @@ and `code` (Code - OSS). They are installed before Penumbra sets up the desktop
 user, so they are themed on the first login. btop, cava, Firefox and Kitty are
 always installed and themed.
 
-Names are looked up when you leave the screen, and again by `install-arch`
+Names are looked up when you leave the screen, and again by `penumbra-install`
 before erasure, in fresh copies of the repository databases kept in
 `/tmp/penumbra-arch-pacman` (the ISO's own database is not touched). A missing
 name stops before any disk is erased.
@@ -208,19 +214,19 @@ names that could not be installed are written to
 
 ## Choose the revisions
 
-By default the installer uses Penumbra's release tag (`RELEASE_TAG` in
-`tools/install-arch.sh`, matching `VERSION`), Pawth at a pinned commit and
-Catnip's `main` branch. The **Sources** section of the interface can select,
-for each project, the pinned revision, a branch or tag listed from GitHub with
-`git ls-remote`, or one you type. Pawth also accepts a full commit hash.
-Revisions are checked like Git ref names before anything is fetched. The
-options below preselect a revision in the interface:
+By default the installer uses the `v1.0.0` releases of Penumbra, Pawth and
+Catnip: the tags `RELEASE_TAG` (matching `VERSION`), `PAWTH_RELEASE_TAG` and
+`CATNIP_RELEASE_TAG` in `tools/penumbra-install.sh`. The **Sources** section of
+the interface can select, for each project, the pinned release, a branch or tag
+listed from GitHub with `git ls-remote`, or one you type. Pawth also accepts a
+full commit hash. Revisions are checked like Git ref names before anything is
+fetched. The options below preselect a revision in the interface:
 
 ```bash
-install-arch --penumbra-ref YOUR_BRANCH_OR_TAG --pawth-ref REF --catnip-ref REF
+penumbra-install --penumbra-ref YOUR_BRANCH_OR_TAG --pawth-ref REF --catnip-ref REF
 ```
 
-The default tag must be published before using a standalone ISO; to test a
+The default tags must be published before using a standalone ISO; to test a
 packaging branch before tagging, select it as above. The installer fetches every
 source and checks the Penumbra packaging recipe and the chosen boot loader's
 theme before partitioning. The target builds the same four Arch packages as an
@@ -228,14 +234,14 @@ existing desktop install, installs them together with pacman, then applies the
 packaged system, user and boot files.
 
 Pawth (when chosen) is fetched from **<https://github.com/TLia1/Pawth>**,
-including `build-aux/PKGBUILD`. Its recipe may reference an unpublished tag, so
-the installer uses the fetched recipe with a local `git archive` of that **same
-commit**, replacing only `source`, `sha256sums` and `_srcdir` in its build copy.
-The original recipe is preserved as `PKGBUILD.upstream`. This is a snapshot
-build with the recipe's package version, not a claimed release build. The
-checksum checks archive integrity; it is not an independent authenticity
-signature. GitHub is the source of trust for every project. You can review the
-recipes and installer before confirming disk erasure.
+including `build-aux/PKGBUILD`. The recipe itself always downloads its release's
+archive, without a checksum, so the installer uses it with a local `git archive`
+of the **same commit** it fetched, replacing only `source`, `sha256sums` and
+`_srcdir` in its build copy. The original recipe is preserved as
+`PKGBUILD.upstream`. With another revision than the release, the package still
+carries the recipe's version. The checksum checks archive integrity; it is not
+an independent authenticity signature. GitHub is the source of trust for every
+project. You can review the recipes and installer before confirming disk erasure.
 
 Catnip (when chosen) is cloned from **<https://github.com/TLia1/Catnip>** before
 erasure, and the target builds its `packaging/aur/catnip-git` recipe from that
@@ -258,16 +264,16 @@ build. Building the ISO does not run the installer or partition anything.
 mkdir -p ~/penumbra-iso
 cp -a /usr/share/archiso/configs/releng ~/penumbra-iso/profile
 
-install -Dm755 tools/install-arch.sh \
-  ~/penumbra-iso/profile/airootfs/usr/local/bin/install-arch
-install -Dm644 tools/install-arch-tui.py \
-  ~/penumbra-iso/profile/airootfs/usr/local/lib/penumbra/install-arch-tui.py
+install -Dm755 tools/penumbra-install.sh \
+  ~/penumbra-iso/profile/airootfs/usr/local/bin/penumbra-install
+install -Dm644 tools/penumbra-install-tui.py \
+  ~/penumbra-iso/profile/airootfs/usr/local/lib/penumbra/penumbra-install-tui.py
 
 # ArchISO resets file modes: declare them in the profile.
 cat >> ~/penumbra-iso/profile/profiledef.sh <<'EOF'
 
-file_permissions["/usr/local/bin/install-arch"]="0:0:755"
-file_permissions["/usr/local/lib/penumbra/install-arch-tui.py"]="0:0:644"
+file_permissions["/usr/local/bin/penumbra-install"]="0:0:755"
+file_permissions["/usr/local/lib/penumbra/penumbra-install-tui.py"]="0:0:644"
 EOF
 
 # releng already provides most of these; ensure every installer tool is included.
@@ -290,7 +296,7 @@ check `findmnt` for remaining mounts before removing any old work directory.
 Boot the ISO in **UEFI mode**, then at its root prompt run:
 
 ```bash
-install-arch
+penumbra-install
 ```
 
 The installer does not auto-start or reboot. After the interface, it prints the
@@ -386,7 +392,7 @@ automatically. It leaves the target mounted at `/mnt/penumbra` so you can inspec
 it. It disables only the swap partition it activated. The base package manager
 log is `/mnt/penumbra/var/log/pacman.log`.
 
-**Do not rerun `install-arch` as a resume command:** it starts again with disk
+**Do not rerun `penumbra-install` as a resume command:** it starts again with disk
 partitioning. From the same live session you can enter the partial installation:
 
 ```bash
