@@ -83,11 +83,12 @@ The terminal must be at least 64×18; the Linux console's 80×25 is enough.
 | Account | Username | Required; checked against system accounts and groups |
 | | Administrator (sudo) | Password-protected sudo through `wheel`: on by default |
 | | Login shell | **fish** (Penumbra's) or bash (fish stays installed for the terminal) |
-| Desktop | File manager | **Pawth** (built from source) or Dolphin |
+| Desktop | Login screen | **SDDM** from the repositories, or [Mrrp](https://github.com/TLia1/mrrp) (built from source), each with its Penumbra theme (see [Login screen](#login-screen)) |
+| | File manager | **Pawth** (built from source) or Dolphin |
 | | Desktop keyboard | Searchable list of layouts, or several such as `us,fr` |
 | | Neovim setup | On by default (`penumbra-editor`) |
 | | Additional packages | See [Additional packages](#additional-packages) |
-| Sources | Penumbra, Pawth, Catnip | The pinned release, a branch or tag listed from GitHub, or one you type (see [Choose the revisions](#choose-the-revisions)) |
+| Sources | Penumbra, Pawth, Catnip, Mrrp | The default (a pinned release, or Mrrp's `main`), a branch or tag listed from GitHub, or one you type (see [Choose the revisions](#choose-the-revisions)) |
 
 Choosing **no sudo** never grants that user temporary sudo privileges; the root
 password administers the system instead.
@@ -105,14 +106,32 @@ filesystem driver for the root partition.
 
 It installs the chosen kernel, firmware, CPU microcode, NetworkManager, detected
 GPU drivers, multilib, the boot loader, Plymouth, the file manager and Penumbra.
-SDDM and the network/audio services are enabled for the next boot. Programs
-built from source (Pawth, Catnip) build as the new user; root installs their
+The login screen and the network/audio services are enabled for the next boot.
+Programs built from source (Pawth, Catnip, Mrrp) build as the new user; root installs their
 dependencies and the resulting packages.
 
 Encryption, dual boot, BIOS boot, legacy proprietary NVIDIA drivers and
 hibernation are outside this installer's scope. Swap is enabled, but no
 `resume=` is configured. Allow time and disk space for the Rust builds. The
 ISO's Wi-Fi credentials are not copied: reconnect in the installed desktop.
+
+## Login screen
+
+**SDDM** comes from the Arch repositories. **Mrrp** is built on the new system,
+as the new user, from the commit fetched before erasure. It needs `rustup`, which
+downloads Mrrp's pinned Rust toolchain, so allow extra time and about 2.5 GiB while it
+builds. Only the display manager is packaged (`mrrp-git`), not its theme preview,
+and Mrrp's own test suite is not run.
+
+Two things to know before choosing Mrrp:
+
+- It is young, and mostly tried in virtual machines. If the login screen doesn't
+  come up, press Ctrl+Alt+F3, sign in there, and run
+  `sudo pacman -S sddm`, `sudo systemctl disable mrrp` and
+  `sudo systemctl enable sddm`, then `./install.sh --system-only` in `~/Penumbra`.
+- The Penumbra revision must contain the Mrrp theme
+  (`system/etc/mrrp/themes/penumbra`). Release `v1.0.0` doesn't. The interface
+  checks this before the review, and the installer again before erasing the disk.
 
 ## Btrfs and snapshots
 
@@ -216,14 +235,15 @@ names that could not be installed are written to
 
 By default the installer uses the `v1.0.0` releases of Penumbra, Pawth and
 Catnip: the tags `RELEASE_TAG` (matching `VERSION`), `PAWTH_RELEASE_TAG` and
-`CATNIP_RELEASE_TAG` in `tools/penumbra-install.sh`. The **Sources** section of
-the interface can select, for each project, the pinned release, a branch or tag
-listed from GitHub with `git ls-remote`, or one you type. Pawth also accepts a
+`CATNIP_RELEASE_TAG` in `tools/penumbra-install.sh`. Mrrp has no release yet, so
+its default is the newest commit of its `main` branch (`MRRP_DEFAULT_REF`). The
+**Sources** section of the interface can select, for each project, the default, a
+branch or tag listed from GitHub with `git ls-remote`, or one you type. Pawth also accepts a
 full commit hash. Revisions are checked like Git ref names before anything is
 fetched. The options below preselect a revision in the interface:
 
 ```bash
-penumbra-install --penumbra-ref YOUR_BRANCH_OR_TAG --pawth-ref REF --catnip-ref REF
+penumbra-install --penumbra-ref YOUR_BRANCH_OR_TAG --pawth-ref REF --catnip-ref REF --mrrp-ref REF
 ```
 
 The default tags must be published before using a standalone ISO; to test a
@@ -248,10 +268,16 @@ erasure, and the target builds its `packaging/aur/catnip-git` recipe from that
 **same commit**: the build copy's `source` points at the fetched clone. The
 recipe is offered for review with the others.
 
+Mrrp (when chosen) is cloned from **<https://github.com/TLia1/mrrp>** in the same
+way, and the target builds its `packaging/PKGBUILD` from that **same commit**. Two
+lines added at the end of the build copy limit it to `mrrp-git` and point `source`
+at the fetched clone.
+
 Source commits are recorded in `/root/penumbra-install/sources.txt` on the target.
 The Penumbra checkout remains at `~/Penumbra` for source upgrades. The initial
 Arch packages are in `~/.cache/penumbra-packages`, Pawth's build files in
-`~/.cache/pawth-build` and Catnip's in `~/.cache/catnip-build`. See the
+`~/.cache/pawth-build`, Catnip's in `~/.cache/catnip-build` and Mrrp's in
+`~/.cache/mrrp-build`. See the
 [release guide](releases.md) for later upgrades and rollback.
 
 ## Put the installer in your Arch ISO

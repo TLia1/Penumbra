@@ -8,8 +8,8 @@ DISTRO_GLYPH='󰣇'
 DISTRO_UPDATE_COMMAND='sudo pacman -Syu'
 
 PACKAGES=(
-    # Desktop
-    mangowm wlr-randr quickshell awww sddm swaylock swayidle wlsunset rofi
+    # Desktop. Not the login screen: install.sh sets up SDDM or Mrrp, whichever you installed.
+    mangowm wlr-randr quickshell awww swaylock swayidle wlsunset rofi
     xdg-desktop-portal-wlr xdg-desktop-portal-gtk
     # Terminal and editor
     kitty fish starship fastfetch btop git ripgrep

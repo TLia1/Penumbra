@@ -1,0 +1,1146 @@
+// Penumbra's login screen for Mrrp. The eclipse is the interface: the clock is in the moon's shadow,
+// and the corona shows what is going on. It brightens as you type, a bead of light circles the moon
+// while the password is checked, a refused one turns the light rose, also on the water, and when the
+// session starts the moon moves on and lets the first light through.
+
+import { Mrrp, Phase, PowerAction } from "@mrrp";
+import { P } from "palette.slint";
+
+global Ui {
+    // Sizes are designed for 1920×1080 and follow the screen. Pictures of people are the exception:
+    // the CPU renderer only enlarges them well by whole numbers.
+    in-out property <length> u: 1px;
+    in-out property <bool> motion: true;
+    in-out property <image> frost;
+    out property <length> picture: 48px * max(1, round(u / 1px));
+    // Counts up when somebody wants back to the password, from wherever the keyboard is.
+    out property <int> left;
+    public function leave() {
+        left += 1;
+    }
+
+    // Whole pixels, so letters stay sharp.
+    public pure function letters(size: float) -> length {
+        return round(size * u / 1px) * 1px;
+    }
+    public pure function time(length: duration) -> duration {
+        return motion ? length : 0ms;
+    }
+}
+
+// Frosted glass: the blurred landscape, where the element is.
+component Glass inherits Rectangle {
+    in property <float> tint;
+    // How many pixels of the picture are one of the theme's.
+    in property <float> ratio;
+    // Set in here, or the corners of what is inside would not be cut off.
+    in property <length> radius;
+
+    clip: true;
+    border-radius: root.radius;
+    background: P.surface;
+    Image {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: Ui.frost.width * 1px / root.ratio;
+        height: Ui.frost.height * 1px / root.ratio;
+        source: Ui.frost;
+    }
+    Rectangle { background: P.surface.with-alpha(root.tint); }
+    // Light from above catches the upper edge.
+    Rectangle { background: @linear-gradient(180deg, P.accent-bright.with-alpha(9%) 0%, transparent 55%); }
+}
+
+component Icon inherits Image {
+    in property <length> size: 18 * Ui.u;
+
+    width: root.size;
+    height: root.size;
+}
+
+// Whatever can be pressed, with the pointer or with Enter and Space.
+component Pressable inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    out property <bool> is-lit: touch.has-hover || scope.has-focus;
+    out property <bool> has-focus: scope.has-focus;
+    out property <bool> is-pressed: touch.pressed;
+    callback clicked();
+
+    forward-focus: scope;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+    scope := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            if event.text == Key.Escape {
+                Ui.leave();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Somebody's picture, or the first letter of their name on a disc of the eclipse's light.
+component Portrait inherits Rectangle {
+    in property <int> index;
+    property <bool> is-known: root.index >= 0 && root.index < Mrrp.users.length;
+    property <bool> has-picture: root.is-known && Mrrp.users[root.index].has-avatar;
+    property <bool> has-name: root.is-known && Mrrp.users[root.index].name != "";
+
+    width: Ui.picture;
+    height: self.width;
+    border-radius: self.width / 2;
+    clip: true;
+    background: @linear-gradient(160deg, P.accent-bright 0%, P.accent 35%, P.accent-deep 100%);
+    if root.has-picture: Image {
+        width: 100%;
+        height: 100%;
+        source: Mrrp.users[root.index].avatar;
+    }
+    if !root.has-picture && root.has-name: Text {
+        text: Mrrp.users[root.index].initial;
+        color: P.on-accent;
+        font-family: "Inter Display";
+        font-size: root.width * 44%;
+        font-weight: 700;
+    }
+    if !root.has-picture && !root.has-name: Icon {
+        size: root.width * 50%;
+        source: @image-url("icons/person.svg");
+        colorize: P.on-accent;
+    }
+}
+
+// ─── The eclipse ────────────────────────────────────────────────────────────
+
+component Eclipse inherits Rectangle {
+    in property <image> corona;
+    in property <image> limb;
+    in property <color> light;
+    in property <color> alarm;
+    in property <bool> primary;
+    // Of what has been typed, 0 to 1.
+    in property <float> energy;
+    // Where the moon stands before the sun, from tools/build-mrrp-theme.py.
+    in property <length> sun-x;
+    in property <length> sun-y;
+    in property <length> radius;
+    in property <length> water-y;
+    // 0 when the login screen appears, 1 at totality.
+    in property <float> totality;
+
+    property <bool> is-busy: Mrrp.phase == Phase.busy;
+    property <bool> is-wrong: Mrrp.phase == Phase.failed;
+    property <bool> is-leaving: Mrrp.phase == Phase.starting;
+    property <color> tint: root.is-wrong ? root.alarm : root.light;
+    property <float> strength: root.is-leaving ? 0.62 : root.is-wrong ? 1 : root.is-busy ? 0.9 : 0.74 + 0.26 * root.energy;
+    property <float> moved: root.is-leaving ? 1 : 0;
+    animate tint { duration: Ui.time(root.is-wrong ? 160ms : 600ms); easing: ease-out; }
+    // The water has the sun's light as well, once that is back.
+    property <float> water: root.is-leaving ? 1 : root.strength;
+    animate water { duration: Ui.time(380ms); }
+    animate strength { duration: Ui.time(240ms); easing: ease-out; }
+    animate moved { duration: Ui.time(380ms); easing: cubic-bezier(0.3, 0, 0.2, 1); }
+
+    // The moon comes in from the right, and goes on to the lower left.
+    property <length> moon-x: root.radius * ((1 - root.totality) * 0.62 - root.moved * 0.055);
+    property <length> moon-y: root.radius * ((1 - root.totality) * -0.2 + root.moved * 0.04);
+
+    // Each part only redraws where it has light. The pictures are as large as the screen, so
+    // nothing is scaled, and they line up with the landscape.
+    Rectangle {
+        property <length> reach: root.radius * 3.82;
+        x: max(0px, root.sun-x - self.reach);
+        y: max(0px, root.sun-y - self.reach);
+        width: min(root.width, root.sun-x + self.reach) - self.x;
+        height: root.water-y - self.y;
+        clip: true;
+        opacity: root.strength * root.totality;
+        Image {
+            x: -parent.x;
+            y: -parent.y;
+            width: root.width;
+            height: root.height;
+            source: root.corona;
+            colorize: root.tint;
+        }
+    }
+    // Its light on the water.
+    Rectangle {
+        x: max(0px, root.sun-x - root.radius * 4.2);
+        y: root.water-y;
+        width: min(root.width, root.sun-x + root.radius * 4.2) - self.x;
+        height: root.height - self.y;
+        clip: true;
+        opacity: root.water * (0.35 + 0.65 * root.totality);
+        Image {
+            x: -parent.x;
+            y: -parent.y;
+            width: root.width;
+            height: root.height;
+            source: root.corona;
+            colorize: root.tint;
+        }
+    }
+    Rectangle {
+        property <length> reach: root.radius * 1.75;
+        x: max(0px, root.sun-x - self.reach);
+        y: max(0px, root.sun-y - self.reach);
+        width: min(root.width, root.sun-x + self.reach) - self.x;
+        height: root.sun-y + self.reach - self.y;
+        clip: true;
+        opacity: 0.35 + 0.65 * root.strength;
+        Image {
+            x: -parent.x;
+            y: -parent.y;
+            width: root.width;
+            height: root.height;
+            source: root.limb;
+            colorize: P.white.mix(root.tint, 82%);
+        }
+    }
+
+    // The sun, as long as the moon leaves some of it uncovered.
+    if root.totality < 1 || root.moved > 0: Rectangle {
+        x: root.sun-x - self.width / 2;
+        y: root.sun-y - self.height / 2;
+        width: 2 * root.radius;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: @radial-gradient(circle, #ffffff 0%, #fbf5ff 70%, P.accent-bright.mix(white, 45%) 100%);
+    }
+    // While the password is checked, a bead of light circles the moon. Its tail is many small
+    // ones behind the moon, whose edge keeps them smooth.
+    property <float> turn: Ui.motion ? mod(animation-tick(), 1.7s) / 1.7s : 0.12;
+    property <float> checking: root.is-busy && root.primary ? 1 : 0;
+    animate checking { duration: Ui.time(260ms); delay: root.is-busy ? Ui.time(90ms) : 0ms; }
+    if root.checking > 0.01: Rectangle {
+        x: root.sun-x;
+        y: root.sun-y;
+        width: 0px;
+        height: 0px;
+        opacity: root.checking;
+        for step in 48: Rectangle {
+            property <angle> at: (root.turn * 360 - step * 1.7) * 1deg;
+            property <float> fade: 1 - step / 48;
+            width: 15 * Ui.u * self.fade;
+            height: self.width;
+            border-radius: self.width / 2;
+            x: root.radius * sin(self.at) - self.width / 2;
+            y: -root.radius * cos(self.at) - self.height / 2;
+            background: P.white.with-alpha(self.fade * 60%);
+        }
+    }
+    moon := Rectangle {
+        x: root.sun-x - self.width / 2 + root.moon-x;
+        y: root.sun-y - self.height / 2 + root.moon-y;
+        width: 2 * root.radius + 1px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: @radial-gradient(circle, #0e0a17 0%, #09070f 62%, #050409 100%);
+    }
+
+    // The diamond ring: the last bead of the sun before totality, and the first one after it.
+    property <float> diamond: max(root.moved, max(0, 1 - abs(root.totality - 0.93) / 0.07) * 0.8);
+    if root.diamond > 0.01: Rectangle {
+        property <length> size: root.radius * 1.5;
+        // Where the sun comes out: opposite to where the moon goes.
+        property <float> side: 1;
+        x: root.sun-x + root.radius * 0.809 * (root.moved > 0 ? 1 : -1) - self.width / 2;
+        y: root.sun-y - root.radius * 0.588 * (root.moved > 0 ? 1 : -0.5) - self.height / 2;
+        width: self.size;
+        height: self.size;
+        opacity: root.diamond;
+        background: @radial-gradient(circle, #ffffff 0%, #ffffffe0 4%, P.accent-bright.with-alpha(55%) 12%, P.accent.with-alpha(16%) 38%, transparent 70%);
+        Rectangle {
+            width: 100%;
+            height: 2 * Ui.u;
+            background: @linear-gradient(90deg, transparent 0%, #ffffffc0 50%, transparent 100%);
+        }
+    }
+
+    if root.checking > 0.01: Rectangle {
+        x: root.sun-x;
+        y: root.sun-y;
+        width: 0px;
+        height: 0px;
+        opacity: root.checking;
+        Rectangle {
+            property <angle> at: root.turn * 360deg;
+            width: 64 * Ui.u;
+            height: self.width;
+            x: root.radius * sin(self.at) - self.width / 2;
+            y: -root.radius * cos(self.at) - self.height / 2;
+            background: @radial-gradient(circle, #ffffff 0%, #ffffff 9%, P.accent-bright.with-alpha(62%) 18%, P.accent.with-alpha(18%) 42%, transparent 70%);
+        }
+    }
+}
+
+// The time and the date, in the shadow. Digits are all as wide, so nothing moves with the minutes.
+component Clock inherits Rectangle {
+    in property <length> radius;
+    property <length> room: self.radius * 1.6;
+    property <length> wanted: self.radius * 0.56;
+    property <length> size: round(min(1, self.room / max(1px, digits.preferred-width / self.measured * self.wanted)) * self.wanted / 1px) * 1px;
+    // At which size the row below is measured: it must not depend on what comes of it.
+    property <length> measured: 100px;
+
+    width: 2 * self.radius;
+    height: self.width;
+    digits := HorizontalLayout {
+        visible: false;
+        for character in Mrrp.time-characters: Text {
+            text: character.is-float() ? "0" : character;
+            font-family: "Inter Display";
+            font-weight: 300;
+            font-size: root.measured;
+        }
+    }
+    HorizontalLayout {
+        x: (root.width - self.preferred-width) / 2;
+        y: root.height * 47% - self.preferred-height / 2;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        for character in Mrrp.time-characters: Rectangle {
+            width: wide.preferred-width;
+            height: wide.preferred-height;
+            wide := Text {
+                visible: false;
+                text: character.is-float() ? "0" : character;
+                font-family: "Inter Display";
+                font-weight: 300;
+                font-size: root.size;
+            }
+            Text {
+                // Inter raises the colon between digits, but here it is on its own.
+                y: character == ":" ? -root.size * 8.5% : 0px;
+                width: 100%;
+                horizontal-alignment: center;
+                text: character;
+                color: P.text;
+                font-family: "Inter Display";
+                font-weight: 300;
+                font-size: root.size;
+            }
+        }
+    }
+    date-size := Text {
+        visible: false;
+        text: Mrrp.date.to-uppercase();
+        font-size: 20px;
+        letter-spacing: 3px;
+        font-weight: 500;
+    }
+    Text {
+        property <float> fit: min(0.084 * root.radius / 20px, root.radius * 1.5 / max(1px, date-size.preferred-width));
+        y: root.height * 66.5%;
+        width: 100%;
+        horizontal-alignment: center;
+        text: Mrrp.date.to-uppercase();
+        color: P.accent;
+        font-size: max(8px, 20px * self.fit);
+        letter-spacing: 3px * self.fit;
+        font-weight: 500;
+    }
+}
+
+// ─── You and your password ──────────────────────────────────────────────────
+
+component Capsule inherits Rectangle {
+    in property <color> alarm;
+    in property <float> ratio;
+    in property <bool> people-open;
+    out property <float> energy: min(1, root.count / 9);
+    callback toggle-people();
+
+    property <int> count: field.text.character-count;
+    property <bool> is-busy: Mrrp.phase == Phase.busy;
+    property <bool> is-wrong: Mrrp.phase == Phase.failed;
+    property <bool> has-others: Mrrp.users.length > 1;
+    property <length> dot: round(9 * Ui.u / 1px) * 1px;
+    property <length> gap: round(7 * Ui.u / 1px) * 1px;
+
+    // A refused password shakes the field, as in the lock screen.
+    property <float> shake: 0;
+    states [
+        wrong when root.is-wrong: {
+            shake: 1;
+            in { animate shake { duration: Ui.time(460ms); easing: linear; } }
+        }
+    ]
+    out property <length> sway: Ui.motion ? 14 * Ui.u * sin(root.shake * 1080deg) * (1 - root.shake) : 0px;
+
+    public function focus-field() {
+        field.focus();
+    }
+    function sign-in() {
+        Mrrp.submit(field.text);
+        field.text = "";
+        field.focus();
+    }
+    function next-user(step: int) {
+        if Mrrp.user + step >= 0 && Mrrp.user + step < Mrrp.users.length {
+            field.text = "";
+            Mrrp.select-user(Mrrp.user + step);
+        }
+    }
+
+    forward-focus: field;
+    width: 476 * Ui.u;
+    height: 76 * Ui.u;
+    drop-shadow-blur: 40 * Ui.u;
+    drop-shadow-offset-y: 12 * Ui.u;
+    drop-shadow-color: #00000080;
+    border-radius: self.height / 2;
+    background: P.surface;
+
+    Glass {
+        width: 100%;
+        height: 100%;
+        radius: self.height / 2;
+        ratio: root.ratio;
+        tint: 58%;
+    }
+    TouchArea { mouse-cursor: text; clicked => { field.focus(); } }
+
+    // Who. With more than one to choose from, this opens the list.
+    who := Pressable {
+        x: (parent.height - self.width) / 2;
+        width: Ui.picture + 8 * Ui.u;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: max(1px, 1.5 * Ui.u);
+        border-color: self.is-lit || root.people-open ? P.accent-bright : P.accent.with-alpha(45%);
+        animate border-color { duration: 160ms; }
+        enabled: root.has-others;
+        label: "Choose who signs in";
+        clicked => { root.toggle-people(); }
+        Portrait { index: Mrrp.user; }
+        if root.has-others: Rectangle {
+            x: parent.width - self.width + 2 * Ui.u;
+            y: parent.height - self.height + 2 * Ui.u;
+            width: 20 * Ui.u;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: P.surface;
+            border-width: 1px;
+            border-color: P.accent.with-alpha(45%);
+            Icon { size: 12 * Ui.u; source: @image-url("icons/chevron.svg"); colorize: P.text-soft; }
+        }
+    }
+
+    middle := Rectangle {
+        x: who.x + who.width + 18 * Ui.u;
+        width: extras.x - self.x - 10 * Ui.u;
+        height: 100%;
+        clip: true;
+
+        Text {
+            x: 0px;
+            y: parent.height * 33% - self.height / 2;
+            width: parent.width;
+            overflow: elide;
+            text: Mrrp.users.length > 0 ? Mrrp.users[Mrrp.user].label : Mrrp.hostname;
+            color: P.text-soft;
+            font-size: Ui.letters(13);
+            font-weight: 600;
+        }
+        line := Rectangle {
+            x: 0px;
+            y: parent.height * 64% - self.height / 2;
+            width: parent.width;
+            height: 26 * Ui.u;
+
+            // A secret is shown as dots of light, drawn below. The field itself stays invisible.
+            field := TextInput {
+                width: 100%;
+                height: 100%;
+                vertical-alignment: center;
+                single-line: true;
+                color: Mrrp.prompt-secret ? transparent : P.text;
+                selection-background-color: Mrrp.prompt-secret ? transparent : P.accent.with-alpha(40%);
+                selection-foreground-color: self.color;
+                text-cursor-width: Mrrp.prompt-secret ? 0px : 2px;
+                font-size: Ui.letters(17);
+                input-type: Mrrp.prompt-secret ? InputType.password : InputType.text;
+                accessible-label: Mrrp.prompt;
+                accepted => { root.sign-in(); }
+                key-pressed(event) => {
+                    if event.text == Key.Escape {
+                        if self.text == "" {
+                            Mrrp.cancel();
+                        }
+                        self.text = "";
+                        return accept;
+                    }
+                    if event.text == Key.DownArrow {
+                        root.next-user(1);
+                        return accept;
+                    }
+                    if event.text == Key.UpArrow {
+                        root.next-user(-1);
+                        return accept;
+                    }
+                    // Nobody sees where the cursor is between dots, so it stays at the end.
+                    if Mrrp.prompt-secret && (event.text == Key.LeftArrow || event.text == Key.RightArrow || event.text == Key.Home || event.text == Key.End) {
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            if field.text == "": Text {
+                x: field.has-focus ? 8 * Ui.u : 0px;
+                width: parent.width - self.x;
+                height: 100%;
+                vertical-alignment: center;
+                overflow: elide;
+                text: root.is-busy ? "Signing in…" : Mrrp.prompt;
+                color: P.subtle.with-alpha(85%);
+                font-size: Ui.letters(16);
+            }
+            if Mrrp.prompt-secret: Rectangle {
+                property <length> needed: root.count * (root.dot + root.gap) + 4 * Ui.u;
+                // The last ones stay in sight.
+                x: min(0px, parent.width - self.needed);
+                width: self.needed;
+                height: 100%;
+                for index in root.count: Rectangle {
+                    property <float> shown: 0;
+                    animate shown { duration: Ui.time(170ms); easing: ease-out-back; }
+                    init => { self.shown = 1; }
+                    x: index * (root.dot + root.gap) + (root.dot - self.width) / 2;
+                    width: root.dot * max(0.1, self.shown);
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: root.is-wrong ? root.alarm : P.accent-bright;
+                }
+                if field.has-focus: Rectangle {
+                    property <bool> is-on: true;
+                    x: root.count * (root.dot + root.gap);
+                    width: 2px;
+                    height: 20 * Ui.u;
+                    border-radius: 1px;
+                    background: P.accent-bright;
+                    visible: self.is-on;
+                    Timer {
+                        interval: 600ms;
+                        running: true;
+                        triggered => { parent.is-on = !parent.is-on; }
+                    }
+                }
+            }
+        }
+    }
+
+    extras := HorizontalLayout {
+        x: go.x - self.width - (self.preferred-width > 0px ? 10 * Ui.u : 0px);
+        width: self.preferred-width;
+        height: 100%;
+        alignment: center;
+        spacing: 8 * Ui.u;
+        if Mrrp.caps-lock: VerticalLayout {
+            alignment: center;
+            Icon { size: 20 * Ui.u; source: @image-url("icons/caps.svg"); colorize: P.amber; }
+        }
+        // A wrong layout is the most common reason for a password that is refused.
+        if Mrrp.layouts.length > 1: VerticalLayout {
+            alignment: center;
+            Pressable {
+                width: code.preferred-width + 18 * Ui.u;
+                height: 28 * Ui.u;
+                border-radius: self.height / 2;
+                border-width: 1px;
+                border-color: self.is-lit ? P.accent : P.accent.with-alpha(24%);
+                background: self.is-lit ? P.hover : transparent;
+                label: "Keyboard layout: " + Mrrp.layouts[Mrrp.layout].label;
+                clicked => {
+                    Mrrp.next-layout();
+                    field.focus();
+                }
+                code := Text {
+                    text: Mrrp.layouts[Mrrp.layout].label.to-uppercase();
+                    color: P.text-soft;
+                    font-size: Ui.letters(11);
+                    font-weight: 700;
+                    letter-spacing: 0.5px;
+                }
+            }
+        }
+    }
+
+    // Lights up once there is something to send.
+    go := Pressable {
+        property <bool> is-ready: root.count > 0 && !root.is-busy;
+        x: parent.width - self.width - (parent.height - self.height) / 2;
+        width: 52 * Ui.u;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: self.is-ready ? (self.is-lit ? P.accent-bright : P.accent) : P.accent.with-alpha(self.is-lit ? 26% : 14%);
+        animate background { duration: 180ms; }
+        border-width: self.has-focus ? 2px : 0px;
+        border-color: P.white;
+        label: "Sign in";
+        clicked => { root.sign-in(); }
+        Icon {
+            size: 22 * Ui.u;
+            source: @image-url("icons/arrow.svg");
+            colorize: go.is-ready ? P.on-accent : P.accent;
+        }
+    }
+
+    // On top, so that nothing covers the edge.
+    Rectangle {
+        border-radius: self.height / 2;
+        border-width: field.has-focus || root.is-wrong ? max(1px, 1.5 * Ui.u) : 1px;
+        border-color: root.is-wrong ? root.alarm : field.has-focus ? P.accent.with-alpha(80%) : P.accent.with-alpha(28%);
+        animate border-color { duration: 200ms; }
+    }
+}
+
+// ─── Lists that open ────────────────────────────────────────────────────────
+
+component MenuRow inherits Rectangle {
+    in property <bool> is-chosen;
+    in property <bool> is-lit;
+    in property <string> label;
+    callback clicked <=> touch.clicked;
+    callback pointed();
+
+    border-radius: 14 * Ui.u;
+    background: root.is-lit ? P.accent.with-alpha(20%) : root.is-chosen ? P.accent.with-alpha(9%) : transparent;
+    accessible-role: list-item;
+    accessible-label: root.label;
+    accessible-item-selected: root.is-chosen;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        changed has-hover => {
+            if self.has-hover {
+                root.pointed();
+            }
+        }
+    }
+}
+
+// The frame of both lists. The arrow keys, Enter and Esc work in it.
+component Menu inherits Rectangle {
+    in property <float> ratio;
+    in property <int> rows;
+    in property <length> row-height;
+    in property <length> room;
+    in-out property <int> current;
+    callback chosen(index: int);
+    callback closed();
+
+    property <float> shown: 0;
+    animate shown { duration: Ui.time(170ms); easing: ease-out; }
+    init => {
+        scope.focus();
+        self.shown = 1;
+    }
+
+    height: min(root.room, root.rows * root.row-height + 16 * Ui.u);
+    opacity: self.shown;
+    border-radius: 22 * Ui.u;
+    drop-shadow-blur: 36 * Ui.u;
+    drop-shadow-offset-y: 10 * Ui.u;
+    drop-shadow-color: #00000090;
+    background: P.surface;
+    Glass {
+        width: 100%;
+        height: 100%;
+        radius: root.border-radius;
+        ratio: root.ratio;
+        tint: 74%;
+    }
+    // A press between the rows is not one on what is behind them.
+    TouchArea { }
+    scope := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.closed();
+            } else if event.text == Key.Return || event.text == Key.Space {
+                root.chosen(root.current);
+            } else if event.text == Key.DownArrow || event.text == Key.Tab {
+                root.current = mod(root.current + 1, root.rows);
+            } else if event.text == Key.UpArrow || event.text == Key.Backtab {
+                root.current = mod(root.current + root.rows - 1, root.rows);
+            } else {
+                return reject;
+            }
+            view.reveal();
+            accept
+        }
+    }
+    view := Flickable {
+        x: 8 * Ui.u;
+        y: 8 * Ui.u;
+        width: parent.width - 16 * Ui.u;
+        height: parent.height - 16 * Ui.u;
+        content-height: root.rows * root.row-height;
+        function reveal() {
+            self.content-y = min(0px, max(self.height - self.content-height, -root.current * root.row-height));
+        }
+        @children
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: P.accent.with-alpha(26%);
+    }
+}
+
+// ─── The corner ─────────────────────────────────────────────────────────────
+
+// Suspend and the like: an icon that says its name when it is pointed at. What cannot be undone has
+// to be pressed twice.
+component PowerButton inherits Pressable {
+    in property <string> name;
+    in property <string> question;
+    in property <image> icon;
+    in property <color> alarm;
+    in property <PowerAction> action;
+    property <bool> is-sure;
+    property <bool> is-wide: root.is-lit || root.is-sure;
+
+    label: root.is-sure ? root.question : root.name;
+    width: root.is-wide ? text.preferred-width + 60 * Ui.u : 44 * Ui.u;
+    height: 44 * Ui.u;
+    animate width { duration: Ui.time(200ms); easing: ease-out; }
+    border-radius: self.height / 2;
+    clip: true;
+    background: root.is-sure ? root.alarm.with-alpha(22%) : root.is-lit ? P.hover.with-alpha(85%) : P.surface.with-alpha(45%);
+    border-width: 1px;
+    border-color: root.is-sure ? root.alarm : root.has-focus ? P.accent : P.accent.with-alpha(14%);
+    animate background, border-color { duration: 160ms; }
+    Icon {
+        x: 13 * Ui.u;
+        source: root.icon;
+        colorize: root.is-sure ? root.alarm : root.is-lit ? P.text : P.subtle;
+    }
+    text := Text {
+        x: 41 * Ui.u;
+        text: root.label;
+        color: root.is-sure ? root.alarm : P.text;
+        font-size: Ui.letters(13);
+        font-weight: 500;
+        opacity: root.is-wide ? 1 : 0;
+        animate opacity { duration: Ui.time(160ms); }
+    }
+    clicked => {
+        if root.question == "" || root.is-sure {
+            root.is-sure = false;
+            Mrrp.power(root.action);
+        } else {
+            root.is-sure = true;
+        }
+    }
+    changed has-focus => {
+        if !root.has-focus {
+            root.is-sure = false;
+        }
+    }
+    Timer {
+        interval: 4s;
+        running: root.is-sure;
+        triggered => { root.is-sure = false; }
+    }
+}
+
+// A star that shines up every few seconds, one after the other. Only its few pixels are redrawn.
+component Glints inherits Rectangle {
+    in property <float> cover;
+    property <[{x: float, y: float}]> places: [
+        { x: 338, y: 31 }, { x: 2224, y: 78 }, { x: 606, y: 196 }, { x: 1948, y: 151 }, { x: 178, y: 316 },
+        { x: 1776, y: 27 }, { x: 412, y: 468 }, { x: 2392, y: 342 }, { x: 842, y: 54 }, { x: 2086, y: 262 },
+    ];
+    property <int> index;
+    property <bool> is-on;
+
+    Timer {
+        interval: root.is-on ? 900ms : 2600ms;
+        running: Ui.motion;
+        triggered => {
+            if !root.is-on {
+                root.index = mod(root.index + 3, root.places.length);
+            }
+            root.is-on = !root.is-on;
+        }
+    }
+    Rectangle {
+        x: root.width / 2 + (root.places[root.index].x - 1280) * root.cover * 1px - self.width / 2;
+        y: root.height / 2 + (root.places[root.index].y - 800) * root.cover * 1px - self.height / 2;
+        width: 22 * Ui.u;
+        height: self.width;
+        opacity: root.is-on ? 0.9 : 0;
+        animate opacity { duration: 850ms; easing: ease-in-out; }
+        background: @radial-gradient(circle, #ffffff 0%, P.accent-bright.with-alpha(45%) 16%, transparent 60%);
+        Rectangle { height: 1px; background: @linear-gradient(90deg, transparent, #ffffffb0, transparent); }
+        Rectangle { width: 1px; background: @linear-gradient(180deg, transparent, #ffffffb0, transparent); }
+    }
+}
+
+// ─── All of it ──────────────────────────────────────────────────────────────
+
+export component Greeter inherits Window {
+    // Options, for [theme_options] in mrrp.toml.
+    in property <image> wallpaper;
+    in property <image> corona;
+    in property <image> limb;
+    in-out property <image> frost <=> Ui.frost;
+    in-out property <color> accent <=> P.accent;
+    in property <color> light: P.accent;           // of the corona
+    in property <color> alarm: P.rose;             // of the corona, after a wrong password
+    in property <string> wordmark: "PENUMBRA";
+    in property <bool> eclipse: true;
+    in-out property <bool> motion <=> Ui.motion;
+    // Set by Mrrp, once per monitor.
+    in property <bool> primary: true;
+
+    // The landscape covers the screen, whatever its shape: how large one of its pixels is, and
+    // where the eclipse and the far bank are.
+    property <float> cover: max(root.width / 2560px, root.height / 1600px);
+    property <length> sun-y: root.height / 2 - 300px * root.cover;
+    property <length> water-y: round((root.height / 2 + 200px * root.cover) / 1px) * 1px;
+    property <length> radius: 195px * root.cover;
+
+    property <float> raw: min(root.width / 1920px, root.height / 1080px);
+    property <length> unit: (root.raw >= 1.7 ? root.raw : clamp(root.raw, 0.84, 1.2)) * 1px;
+    property <float> ratio: root.width > 0px && root.frost.width > 0 ? root.frost.width * 1px / root.width : 1;
+    property <bool> is-leaving: Mrrp.phase == Phase.starting;
+    property <bool> asks: Mrrp.phase != Phase.idle && !root.is-leaving;
+    property <string> open;
+    property <string> said: Mrrp.message != "" ? Mrrp.message : Mrrp.caps-lock && root.asks ? "Caps Lock is on" : "";
+
+    // It begins with the last of the sun. The password can be typed from the first moment.
+    property <bool> has-begun;
+    property <float> totality: root.has-begun ? 1 : 0;
+    property <float> arrived: root.has-begun ? 1 : 0;
+    animate totality { duration: Ui.time(1250ms); easing: cubic-bezier(0.25, 0.6, 0.3, 1); }
+    animate arrived { duration: Ui.time(620ms); delay: Ui.time(120ms); easing: cubic-bezier(0.2, 0.7, 0.3, 1); }
+    // Everything but the landscape, the eclipse and what is being started.
+    property <float> shown: root.is-leaving ? 0 : 1;
+    animate shown { duration: Ui.time(200ms); easing: ease-out; }
+
+    function back() {
+        root.open = "";
+        capsule.focus-field();
+    }
+
+    title: "Penumbra";
+    background: P.shade;
+    default-font-family: "Inter";
+    forward-focus: capsule;
+    init => { Ui.u = root.unit; }
+    property <int> left: Ui.left;
+    changed left => { root.back(); }
+    // Not in init: pictures are still being prepared then, and the entrance would be over before
+    // anybody sees it.
+    Timer {
+        interval: 16ms;
+        running: !root.has-begun;
+        triggered => { root.has-begun = true; }
+    }
+    changed unit => { Ui.u = root.unit; }
+    changed asks => {
+        if root.asks && root.primary {
+            root.back();
+        }
+    }
+    changed primary => {
+        if root.primary {
+            root.back();
+        }
+    }
+
+    Image {
+        width: 100%;
+        height: 100%;
+        source: root.wallpaper;
+    }
+    Glints { cover: root.cover; }
+    if root.eclipse: Eclipse {
+        width: 100%;
+        height: 100%;
+        corona: root.corona;
+        limb: root.limb;
+        light: root.light;
+        alarm: root.alarm;
+        primary: root.primary;
+        energy: capsule.energy;
+        sun-x: root.width / 2;
+        sun-y: root.sun-y;
+        radius: root.radius;
+        water-y: root.water-y;
+        totality: root.totality;
+    }
+    Clock {
+        // It comes in with the moon.
+        property <length> way: root.eclipse ? root.radius * (1 - root.totality) : 0px;
+        radius: root.radius;
+        x: (root.width - self.width) / 2 + round(self.way * 0.62 / 1px) * 1px;
+        // On a very wide screen the moon is partly above it.
+        y: max(root.sun-y - self.height / 2, -self.height * 18%) - round(self.way * 0.2 / 1px) * 1px;
+        opacity: root.shown * max(0, root.totality * 2 - 1);
+    }
+    // Below what is written in the corners, for any wallpaper.
+    if root.primary: Rectangle {
+        y: root.height - self.height;
+        height: 150 * Ui.u;
+        background: @linear-gradient(180deg, transparent 0%, P.shade.with-alpha(62%) 100%);
+    }
+    TouchArea { clicked => { root.back(); } }
+
+    capsule := Capsule {
+        property <length> place: min(root.water-y + 62 * Ui.u, root.height - 260 * Ui.u);
+        x: (root.width - self.width) / 2 + self.sway;
+        y: self.place + (1 - root.arrived) * 22 * Ui.u;
+        opacity: root.shown * root.arrived;
+        visible: root.primary && root.asks;
+        alarm: root.alarm;
+        ratio: root.ratio;
+        people-open: root.open == "people";
+        toggle-people => {
+            if root.open == "people" {
+                root.back();
+            } else {
+                root.open = "people";
+            }
+        }
+    }
+
+    // What PAM and Mrrp have to say. It is all that stays while a session starts.
+    status := Rectangle {
+        visible: root.primary && root.said != "";
+        y: root.is-leaving || Mrrp.phase == Phase.idle ? capsule.place + 20 * Ui.u : capsule.place + capsule.height + 14 * Ui.u;
+        width: said.width + 32 * Ui.u;
+        height: said.height + 14 * Ui.u;
+        x: (root.width - self.width) / 2;
+        border-radius: min(self.height / 2, 18 * Ui.u);
+        background: P.surface.with-alpha(64%);
+        said := Text {
+            width: min(self.preferred-width, min(root.width - 80 * Ui.u, 540 * Ui.u));
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            text: root.said;
+            color: Mrrp.phase == Phase.failed ? root.alarm : Mrrp.message != "" ? P.text-soft : P.amber;
+            font-size: Ui.letters(14);
+            font-weight: 500;
+        }
+    }
+    // A session that has just failed may do so because of what the shell sets.
+    if root.primary && Mrrp.can-start-clean && root.asks: Pressable {
+        y: status.visible ? status.y + status.height + 14 * Ui.u : capsule.place + capsule.height + 14 * Ui.u;
+        width: clean-text.preferred-width + 32 * Ui.u;
+        height: 34 * Ui.u;
+        x: (root.width - self.width) / 2;
+        border-radius: self.height / 2;
+        border-width: 1px;
+        border-color: Mrrp.clean || self.has-focus ? P.accent : P.accent.with-alpha(28%);
+        background: Mrrp.clean ? P.accent.with-alpha(22%) : P.surface.with-alpha(self.is-lit ? 90% : 65%);
+        label: clean-text.text;
+        clicked => {
+            Mrrp.clean = !Mrrp.clean;
+            capsule.focus-field();
+        }
+        clean-text := Text {
+            text: Mrrp.clean ? "Starting without your shell's settings" : "Try without your shell's settings";
+            color: Mrrp.clean ? P.accent-bright : P.text-soft;
+            font-size: Ui.letters(12);
+            font-weight: 500;
+        }
+    }
+
+    // The corners
+    if root.primary: VerticalLayout {
+        x: 36 * Ui.u;
+        y: root.height - 36 * Ui.u - self.height;
+        height: self.preferred-height;
+        spacing: 6 * Ui.u;
+        opacity: root.shown * root.arrived;
+        Text {
+            text: root.wordmark;
+            color: P.accent.with-alpha(85%);
+            font-size: Ui.letters(12);
+            font-weight: 600;
+            letter-spacing: 6 * Ui.u;
+        }
+        if Mrrp.hostname != "": Text {
+            text: Mrrp.hostname;
+            color: P.subtle.with-alpha(80%);
+            font-size: Ui.letters(12);
+        }
+    }
+    if root.primary: HorizontalLayout {
+        x: root.width - self.width - 32 * Ui.u;
+        y: root.height - 32 * Ui.u - self.height;
+        width: self.preferred-width;
+        height: 44 * Ui.u;
+        spacing: 8 * Ui.u;
+        opacity: root.shown * root.arrived;
+        if Mrrp.sessions.length > 0: session-button := Pressable {
+            width: session-name.width + 66 * Ui.u;
+            border-radius: self.height / 2;
+            border-width: 1px;
+            border-color: self.has-focus || root.open == "sessions" ? P.accent : P.accent.with-alpha(14%);
+            background: self.is-lit || root.open == "sessions" ? P.hover.with-alpha(85%) : P.surface.with-alpha(45%);
+            animate background, border-color { duration: 160ms; }
+            label: "Session: " + Mrrp.sessions[Mrrp.session].label;
+            clicked => {
+                if root.open == "sessions" {
+                    root.back();
+                } else {
+                    root.open = "sessions";
+                }
+            }
+            Icon { x: 15 * Ui.u; source: @image-url("icons/screen.svg"); colorize: P.accent; }
+            session-name := Text {
+                x: 42 * Ui.u;
+                width: min(self.preferred-width, 220 * Ui.u);
+                overflow: elide;
+                text: Mrrp.sessions[Mrrp.session].label;
+                color: P.text-soft;
+                font-size: Ui.letters(13);
+                font-weight: 500;
+            }
+        }
+        if Mrrp.can-suspend: PowerButton {
+            name: "Suspend";
+            icon: @image-url("icons/suspend.svg");
+            alarm: root.alarm;
+            action: PowerAction.suspend;
+        }
+        if Mrrp.can-hibernate: PowerButton {
+            name: "Hibernate";
+            icon: @image-url("icons/hibernate.svg");
+            alarm: root.alarm;
+            action: PowerAction.hibernate;
+        }
+        if Mrrp.can-restart: PowerButton {
+            name: "Restart";
+            question: "Press again to restart";
+            icon: @image-url("icons/restart.svg");
+            alarm: root.alarm;
+            action: PowerAction.restart;
+        }
+        if Mrrp.can-power-off: PowerButton {
+            name: "Shut down";
+            question: "Press again to shut down";
+            icon: @image-url("icons/power-off.svg");
+            alarm: root.alarm;
+            action: PowerAction.power-off;
+        }
+    }
+
+    if root.primary && root.asks && root.open == "people": Menu {
+        x: capsule.x;
+        y: capsule.place - self.height - 12 * Ui.u;
+        width: 320 * Ui.u;
+        ratio: root.ratio;
+        rows: Mrrp.users.length;
+        row-height: Ui.picture + 16 * Ui.u;
+        room: capsule.place - 40 * Ui.u;
+        current: Mrrp.user;
+        closed => { root.back(); }
+        chosen(index) => {
+            Mrrp.select-user(index);
+            root.back();
+        }
+        for user[index] in Mrrp.users: MenuRow {
+            y: index * parent.row-height;
+            height: parent.row-height;
+            is-chosen: index == Mrrp.user;
+            is-lit: index == parent.current;
+            label: user.label;
+            pointed => { parent.current = index; }
+            clicked => { parent.chosen(index); }
+            Portrait { x: 8 * Ui.u; index: index; }
+            VerticalLayout {
+                x: Ui.picture + 22 * Ui.u;
+                width: parent.width - self.x - 12 * Ui.u;
+                alignment: center;
+                spacing: 2 * Ui.u;
+                Text { text: user.label; color: P.text; font-size: Ui.letters(14); font-weight: 600; overflow: elide; }
+                if user.logged-in: Text { text: "Signed in"; color: P.accent; font-size: Ui.letters(11); }
+            }
+        }
+    }
+    if root.primary && root.asks && root.open == "sessions": Menu {
+        x: root.width - self.width - 32 * Ui.u;
+        y: root.height - 88 * Ui.u - self.height;
+        width: 290 * Ui.u;
+        ratio: root.ratio;
+        rows: Mrrp.sessions.length;
+        row-height: 46 * Ui.u;
+        room: root.height - 130 * Ui.u;
+        current: Mrrp.session;
+        closed => { root.back(); }
+        chosen(index) => {
+            Mrrp.session = index;
+            root.back();
+        }
+        for session[index] in Mrrp.sessions: MenuRow {
+            y: index * parent.row-height;
+            height: parent.row-height;
+            is-chosen: index == Mrrp.session;
+            is-lit: index == parent.current;
+            label: session.label;
+            pointed => { parent.current = index; }
+            clicked => { parent.chosen(index); }
+            Rectangle {
+                x: 16 * Ui.u;
+                width: 8 * Ui.u;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: index == Mrrp.session ? P.accent-bright : P.accent.with-alpha(22%);
+            }
+            Text {
+                x: 36 * Ui.u;
+                width: kind.x - self.x - 8 * Ui.u;
+                text: session.label;
+                color: P.text;
+                font-size: Ui.letters(14);
+                font-weight: index == Mrrp.session ? 600 : 400;
+                overflow: elide;
+            }
+            kind := Text {
+                x: parent.width - self.width - 14 * Ui.u;
+                text: session.kind;
+                color: P.subtle;
+                font-size: Ui.letters(11);
+            }
+        }
+    }
+
+    // What is wrong with the configuration.
+    if root.primary && Mrrp.notice != "": Rectangle {
+        y: 20 * Ui.u;
+        width: min(root.width - 64 * Ui.u, notice-text.preferred-width + 52 * Ui.u);
+        height: 36 * Ui.u;
+        border-radius: self.height / 2;
+        background: P.surface.with-alpha(92%);
+        border-width: 1px;
+        border-color: P.amber.with-alpha(55%);
+        Rectangle { x: 16 * Ui.u; width: 8 * Ui.u; height: self.width; border-radius: self.width / 2; background: P.amber; }
+        notice-text := Text {
+            x: 34 * Ui.u;
+            width: parent.width - 52 * Ui.u;
+            text: Mrrp.notice;
+            color: P.amber;
+            font-size: Ui.letters(13);
+            overflow: elide;
+        }
+    }
+}

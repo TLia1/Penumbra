@@ -7,10 +7,15 @@ set -Eeuo pipefail
 PENUMBRA_URL=https://github.com/TLia1/Panumbra.git
 PAWTH_URL=https://github.com/TLia1/Pawth.git
 CATNIP_URL=https://github.com/TLia1/Catnip.git
+MRRP_URL=https://github.com/TLia1/mrrp.git
 # The releases installed by default. Standalone ArchISO copies carry these pins with them.
 RELEASE_TAG=v1.0.0
 PAWTH_RELEASE_TAG=v1.0.0
 CATNIP_RELEASE_TAG=v1.0.0
+# Mrrp has no release yet, so its newest commit. Put the tag here once there is one.
+MRRP_DEFAULT_REF=main
+# Penumbra's theme for Mrrp, which older revisions lack.
+MRRP_THEME=system/etc/mrrp/themes/penumbra/theme.slint
 TARGET=/mnt/penumbra
 TUI_NAME=penumbra-install-tui.py
 # Where an ArchISO profile installs the interface, when it is not beside this script.
@@ -28,6 +33,7 @@ SWAP_PART=''
 PHASE=preflight
 CATNIP_COMMIT=''
 PAWTH_COMMIT=''
+MRRP_COMMIT=''
 # Set by detect_graphics.
 GPU_INTEL=0 GPU_AMD=0 GPU_NVIDIA=0 GPU_EARLY_MODULES=''
 
@@ -35,8 +41,8 @@ GPU_INTEL=0 GPU_AMD=0 GPU_NVIDIA=0 GPU_EARLY_MODULES=''
 # these defaults; validate_settings checks every value it returns. The source refs default in main.
 USER_SETTINGS=(DISK ROOT_FS SNAPSHOTS SWAP_MODE SWAP_GIB KERNEL BOOTLOADER GPU_NVIDIA_DRIVER
     GPU_VIDEO_ACCEL SOF_FIRMWARE PRINTING TIMEZONE LOCALE KEYMAP LAYOUT HOSTNAME DESKTOP_USER
-    SUDO_USER_ENABLED LOGIN_SHELL FILE_MANAGER EDITOR_CONFIG EXTRA_PACKAGES
-    PENUMBRA_REF PAWTH_REF CATNIP_REF)
+    SUDO_USER_ENABLED LOGIN_SHELL GREETER FILE_MANAGER EDITOR_CONFIG EXTRA_PACKAGES
+    PENUMBRA_REF PAWTH_REF CATNIP_REF MRRP_REF)
 DISK=''
 ROOT_FS=ext4
 SNAPSHOTS=no
@@ -56,13 +62,14 @@ HOSTNAME=penumbra
 DESKTOP_USER=''
 SUDO_USER_ENABLED=no
 LOGIN_SHELL=fish
+GREETER=sddm
 FILE_MANAGER=pawth
 EDITOR_CONFIG=yes
 EXTRA_PACKAGES=''
 # What the chroot stage reads. No passwords: passwd asks for them there.
 TARGET_SETTINGS=(TIMEZONE LOCALE KEYMAP LAYOUT HOSTNAME DESKTOP_USER SUDO_USER_ENABLED LOGIN_SHELL
-    FILE_MANAGER EDITOR_CONFIG EXTRA_PACKAGES ROOT_FS SNAPSHOTS SWAP_MODE KERNEL BOOTLOADER
-    PENUMBRA_REF PENUMBRA_COMMIT PAWTH_COMMIT CATNIP_COMMIT GPU_INTEL GPU_AMD GPU_NVIDIA
+    GREETER FILE_MANAGER EDITOR_CONFIG EXTRA_PACKAGES ROOT_FS SNAPSHOTS SWAP_MODE KERNEL BOOTLOADER
+    PENUMBRA_REF PENUMBRA_COMMIT PAWTH_COMMIT CATNIP_COMMIT MRRP_COMMIT GPU_INTEL GPU_AMD GPU_NVIDIA
     GPU_NVIDIA_DRIVER GPU_EARLY_MODULES GPU_VIDEO_ACCEL SOF_FIRMWARE PRINTING)
 
 say() { printf '\n==> %s\n' "$*"; }
@@ -76,16 +83,17 @@ ask() {
 usage() {
     cat <<EOF
 Usage: penumbra-install [--penumbra-ref BRANCH_OR_TAG] [--pawth-ref BRANCH_TAG_OR_COMMIT]
-                        [--catnip-ref BRANCH_OR_TAG]
+                        [--catnip-ref BRANCH_OR_TAG] [--mrrp-ref BRANCH_OR_TAG]
 
 Interactive x86_64 UEFI installation from ArchISO. Erases a whole disk and creates:
   1 GiB FAT32 EFI /boot, an optional swap partition, remaining space ext4 or btrfs /.
 A full-screen interface (penumbra-install-tui.py, beside this script or in
 /usr/local/lib/penumbra) asks for the network, disk, filesystem, snapshots, swap,
 kernel, boot loader (rEFInd, GRUB, Limine, or Catnip built from source), graphics
-drivers, hardware support, locale, keyboard, hostname, user, file manager
-(Pawth or Dolphin), additional packages and the Penumbra, Pawth and Catnip
-revisions: by default Penumbra $RELEASE_TAG, Pawth $PAWTH_RELEASE_TAG and Catnip $CATNIP_RELEASE_TAG.
+drivers, hardware support, locale, keyboard, hostname, user, login screen (SDDM, or
+Mrrp built from source), file manager (Pawth or Dolphin), additional packages and
+the Penumbra, Pawth, Catnip and Mrrp revisions: by default Penumbra $RELEASE_TAG,
+Pawth $PAWTH_RELEASE_TAG, Catnip $CATNIP_RELEASE_TAG and Mrrp $MRRP_DEFAULT_REF.
 The --*-ref options preselect another revision there.
 
 Sources are downloaded and checked, and every package name is looked up in the
@@ -174,8 +182,9 @@ run_tui() {
     python3 -c 'import curses' 2>/dev/null || die 'Python curses is missing from this ISO.'
     python3 "$tui" --installer "$SELF" --output "$WORK/settings" \
         --release-tag "$RELEASE_TAG" --pawth-tag "$PAWTH_RELEASE_TAG" --catnip-tag "$CATNIP_RELEASE_TAG" \
-        --penumbra-url "$PENUMBRA_URL" --pawth-url "$PAWTH_URL" --catnip-url "$CATNIP_URL" \
-        --penumbra-ref "$PENUMBRA_REF" --pawth-ref "$PAWTH_REF" --catnip-ref "$CATNIP_REF" \
+        --mrrp-default "$MRRP_DEFAULT_REF" \
+        --penumbra-url "$PENUMBRA_URL" --pawth-url "$PAWTH_URL" --catnip-url "$CATNIP_URL" --mrrp-url "$MRRP_URL" \
+        --penumbra-ref "$PENUMBRA_REF" --pawth-ref "$PAWTH_REF" --catnip-ref "$CATNIP_REF" --mrrp-ref "$MRRP_REF" \
         --gpu "intel=$GPU_INTEL,amd=$GPU_AMD,nvidia=$GPU_NVIDIA" || status=$?
     case $status in
         0) ;;
@@ -272,6 +281,7 @@ validate_settings() {
     ! getent passwd "$DESKTOP_USER" >/dev/null && ! getent group "$DESKTOP_USER" >/dev/null \
         || die "$DESKTOP_USER is a system account or group name."
     one_of "$LOGIN_SHELL" fish bash || die "Invalid login shell: $LOGIN_SHELL"
+    one_of "$GREETER" sddm mrrp || die "Invalid login screen: $GREETER"
     one_of "$FILE_MANAGER" pawth dolphin || die "Invalid file manager: $FILE_MANAGER"
     read -ra packages <<< "$EXTRA_PACKAGES"
     (( ${#packages[@]} <= 200 )) || die 'Select at most 200 additional packages.'
@@ -281,6 +291,7 @@ validate_settings() {
     valid_ref "$PENUMBRA_REF" || die "Penumbra needs a branch or tag, not: $PENUMBRA_REF"
     valid_ref "$PAWTH_REF" yes || die "Invalid Pawth branch, tag or commit: $PAWTH_REF"
     valid_ref "$CATNIP_REF" || die "Catnip needs a branch or tag, not: $CATNIP_REF"
+    valid_ref "$MRRP_REF" || die "Mrrp needs a branch or tag, not: $MRRP_REF"
     if [[ $ROOT_FS == btrfs ]]; then require_tools mkfs.btrfs btrfs; fi
 }
 
@@ -309,6 +320,9 @@ base_packages() {
 # Packages a chosen feature needs; a failure to install them stops the installation.
 feature_packages() {
     FEATURE_PACKAGES=()
+    # Penumbra's installer themes the login screen it finds, so it has to be there first. Mrrp is
+    # built from source in the chroot.
+    if [[ $GREETER == sddm ]]; then FEATURE_PACKAGES+=(sddm); fi
     if [[ $FILE_MANAGER == dolphin ]]; then FEATURE_PACKAGES+=(dolphin archlinux-xdg-menu); fi
     if [[ $PRINTING == yes ]]; then FEATURE_PACKAGES+=(cups cups-pdf system-config-printer); fi
     if [[ $SNAPSHOTS == yes ]]; then FEATURE_PACKAGES+=(snapper snap-pac); fi
@@ -321,8 +335,11 @@ planned_packages() {
     feature_packages
     read -ra extra <<< "$EXTRA_PACKAGES"
     PLANNED_PACKAGES=("${BASE_PACKAGES[@]}" "${GPU_PACKAGES[@]}" "${FEATURE_PACKAGES[@]}" "${extra[@]}")
-    if [[ $BOOTLOADER == catnip ]]; then PLANNED_PACKAGES+=(rustup); fi
+    if needs_rustup; then PLANNED_PACKAGES+=(rustup); fi
 }
+
+# Both pin their compiler in rust-toolchain.toml, which only rustup's cargo follows.
+needs_rustup() { [[ $BOOTLOADER == catnip || $GREETER == mrrp ]]; }
 
 # Look the names up in fresh copies of the core, extra and multilib databases, kept apart from
 # the ISO's own. Prints the names that are missing.
@@ -449,6 +466,38 @@ install_graphics() {
     printf 'Intel=%s\nAMD=%s\nNVIDIA=%s\nNVIDIA_DRIVER=%s\nVIDEO_ACCEL=%s\nPackages=%s\n' \
         "$GPU_INTEL" "$GPU_AMD" "$GPU_NVIDIA" "$GPU_NVIDIA_DRIVER" "$GPU_VIDEO_ACCEL" "${GPU_PACKAGES[*]}" \
         > /root/penumbra-install/graphics.txt
+}
+
+# ─── Login screen ────────────────────────────────────────────────────────────
+
+greeter_label() {
+    case $GREETER in
+        sddm) printf 'SDDM' ;;
+        mrrp) printf 'Mrrp' ;;
+        *) die "Invalid login screen: $GREETER" ;;
+    esac
+}
+
+# Whether a published Penumbra revision has the Mrrp theme, without downloading its files. The
+# interface asks this before the review; fetch_sources looks again in the checkout.
+check_mrrp_theme() {
+    local ref=$1 dir found=''
+    valid_ref "$ref" || die "Penumbra needs a branch or tag, not: $ref"
+    dir=$(mktemp -d /tmp/penumbra-theme.XXXXXXXX)
+    if GIT_TERMINAL_PROMPT=0 git clone --quiet --depth 1 --filter=blob:none --no-checkout \
+        --branch "$ref" -- "$PENUMBRA_URL" "$dir/Penumbra" 2> "$dir/errors"; then
+        found=$(git -C "$dir/Penumbra" ls-tree --name-only HEAD -- "$MRRP_THEME")
+        rm -rf -- "$dir"
+        [[ -n $found ]] || die "$(no_mrrp_theme "$ref")"
+        return 0
+    fi
+    found=$(tail -n 1 "$dir/errors")
+    rm -rf -- "$dir"
+    die "Could not look into Penumbra $ref: $found"
+}
+
+no_mrrp_theme() {
+    printf 'Penumbra %s has no theme for Mrrp. Choose a newer Penumbra revision, or SDDM.' "$1"
 }
 
 # ─── Boot loaders ────────────────────────────────────────────────────────────
@@ -671,14 +720,17 @@ fetch_sources() {
     PENUMBRA_COMMIT=$(git -C "$WORK/Penumbra" rev-parse HEAD)
     if [[ $FILE_MANAGER == pawth ]]; then fetch_pawth; fi
     if [[ $BOOTLOADER == catnip ]]; then fetch_catnip; fi
+    if [[ $GREETER == mrrp ]]; then fetch_mrrp; fi
     say "Penumbra commit: $PENUMBRA_COMMIT"
     if [[ $FILE_MANAGER == pawth ]]; then say "Pawth commit: $PAWTH_COMMIT"; fi
     if [[ $BOOTLOADER == catnip ]]; then say "Catnip commit: $CATNIP_COMMIT"; fi
+    if [[ $GREETER == mrrp ]]; then say "Mrrp commit: $MRRP_COMMIT"; fi
     echo 'The GitHub installer and PKGBUILDs execute code during installation.'
     if ask 'Review the build recipes and Penumbra installer?'; then
         local review=("$WORK/Penumbra/install.sh")
         if [[ $FILE_MANAGER == pawth ]]; then review=("$WORK/pawth-build/PKGBUILD" "${review[@]}"); fi
         if [[ $BOOTLOADER == catnip ]]; then review+=("$WORK/catnip-build/PKGBUILD"); fi
+        if [[ $GREETER == mrrp ]]; then review+=("$WORK/mrrp-build/PKGBUILD"); fi
         less "${review[@]}"
     fi
 }
@@ -718,6 +770,17 @@ fetch_catnip() {
     cp "$WORK/catnip-build/Catnip.git/packaging/aur/catnip-git/"* "$WORK/catnip-build/"
 }
 
+fetch_mrrp() {
+    local build=$WORK/mrrp-build
+    [[ -f $WORK/Penumbra/$MRRP_THEME ]] || die "$(no_mrrp_theme "$PENUMBRA_REF") No disk has been erased."
+    # A full clone: makepkg mirrors it, and its pkgver counts the commits.
+    git clone --branch "$MRRP_REF" -- "$MRRP_URL" "$build/mrrp.git"
+    MRRP_COMMIT=$(git -C "$build/mrrp.git" rev-parse HEAD)
+    [[ -f $build/mrrp.git/packaging/PKGBUILD && -f $build/mrrp.git/packaging/mrrp.install && -f $build/mrrp.git/rust-toolchain.toml ]] \
+        || die 'The selected Mrrp revision lacks its Arch package recipe. No disk has been erased.'
+    cp "$build/mrrp.git/packaging/PKGBUILD" "$build/mrrp.git/packaging/mrrp.install" "$build/"
+}
+
 partition_layout() {
     printf 'label: gpt\nsize=1GiB, type=U, name="EFI System"\n'
     if [[ $SWAP_MODE == partition ]]; then printf 'size=%sGiB, type=S, name="Linux swap"\n' "$SWAP_GIB"; fi
@@ -750,8 +813,8 @@ partition_disk() {
     printf 'ERASE %s -> GPT: %s\n' "$DISK" "$(layout_label)"
     printf 'Host: %s | User: %s | Sudo: %s | Shell: %s | Locale: %s | Zone: %s\n' \
         "$HOSTNAME" "$DESKTOP_USER" "$SUDO_USER_ENABLED" "$LOGIN_SHELL" "$LOCALE" "$TIMEZONE"
-    printf 'Kernel: %s | Boot: %s | Graphics: %s | Files: %s | Snapshots: %s\n' \
-        "$KERNEL" "$(bootloader_label)" "$(graphics_label)" "$FILE_MANAGER" "$SNAPSHOTS"
+    printf 'Kernel: %s | Boot: %s | Graphics: %s | Login: %s | Files: %s | Snapshots: %s\n' \
+        "$KERNEL" "$(bootloader_label)" "$(graphics_label)" "$(greeter_label)" "$FILE_MANAGER" "$SNAPSHOTS"
     if [[ -n $EXTRA_PACKAGES ]]; then printf 'Additional packages: %s\n' "$EXTRA_PACKAGES"; fi
     local confirmation
     read -r -p "Type ERASE $DISK exactly to continue: " confirmation
@@ -821,6 +884,7 @@ install_base() {
     cp -a "$WORK/Penumbra" "$TARGET/root/penumbra-install/"
     if [[ $FILE_MANAGER == pawth ]]; then cp -a "$WORK/pawth-build" "$TARGET/root/penumbra-install/"; fi
     if [[ $BOOTLOADER == catnip ]]; then cp -a "$WORK/catnip-build" "$TARGET/root/penumbra-install/"; fi
+    if [[ $GREETER == mrrp ]]; then cp -a "$WORK/mrrp-build" "$TARGET/root/penumbra-install/"; fi
     # Configuration contains no passwords, and is shell-escaped before being sourced in chroot.
     local key
     for key in "${TARGET_SETTINGS[@]}"; do
@@ -898,11 +962,12 @@ configure_target() {
     install -d -o "$DESKTOP_USER" -g "$DESKTOP_USER" "$home/.cache"
     mv /root/penumbra-install/Penumbra "$repo"
     chown -R "$DESKTOP_USER:$DESKTOP_USER" "$repo"
-    if [[ $BOOTLOADER == catnip ]]; then prepare_rustup; fi
+    if needs_rustup; then prepare_rustup; fi
     if [[ $FILE_MANAGER == pawth ]]; then build_pawth "$home"; fi
     install_dolphin
     install_printing
     if [[ $BOOTLOADER == catnip ]]; then build_catnip "$home"; fi
+    install_greeter "$home"
     install_penumbra "$repo" "$home"
     repo=/usr/share/penumbra-desktop
     bash "$repo/install.sh" --system-only --offline --user "$DESKTOP_USER" --distro arch \
@@ -917,6 +982,7 @@ configure_target() {
         printf 'Penumbra %s (%s)\n' "$PENUMBRA_COMMIT" "$PENUMBRA_REF"
         if [[ $FILE_MANAGER == pawth ]]; then printf 'Pawth %s\n' "$PAWTH_COMMIT"; fi
         if [[ $BOOTLOADER == catnip ]]; then printf 'Catnip %s\n' "$CATNIP_COMMIT"; fi
+        if [[ $GREETER == mrrp ]]; then printf 'Mrrp %s\n' "$MRRP_COMMIT"; fi
     } > /root/penumbra-install/sources.txt
 }
 
@@ -931,8 +997,8 @@ configure_zram() {
 
 prepare_rustup() {
     PHASE='installing rustup'
-    # Catnip pins its compiler and UEFI targets with rustup, which conflicts with Arch's rust
-    # package; Pawth's cargo then comes from rustup's stable toolchain.
+    # Catnip and Mrrp pin their compiler with rustup (Catnip its UEFI targets too), which conflicts
+    # with Arch's rust package; Pawth's cargo then comes from rustup's stable toolchain.
     pacman -S --needed --noconfirm rustup
     runuser -u "$DESKTOP_USER" -- rustup default stable
 }
@@ -951,11 +1017,13 @@ makepkg_deps() {
     if (( ${#deps[@]} )); then pacman -S --needed --noconfirm -- "${deps[@]}"; fi
 }
 
-# makepkg_install BUILD_DIR NAME: build as the desktop user, then install the result.
+# makepkg_install BUILD_DIR NAME [OPTION...]: build as the desktop user, with more of makepkg's
+# options if any, then install the result.
 makepkg_install() {
     local build=$1 name=$2 packages=()
+    shift 2
     # shellcheck disable=SC2016 # Expanded by the unprivileged inner shell.
-    runuser -u "$DESKTOP_USER" -- bash -c 'cd "$1" && makepkg --cleanbuild --noconfirm' _ "$build"
+    runuser -u "$DESKTOP_USER" -- bash -c 'cd "$1" && shift && makepkg --cleanbuild --noconfirm "$@"' _ "$build" "$@"
     mapfile -t packages < <(find "$build" -maxdepth 1 -type f -name '*.pkg.tar.*' ! -name '*.sig')
     (( ${#packages[@]} )) || die "$name build produced no package."
     pacman -U --noconfirm -- "${packages[@]}"
@@ -984,6 +1052,34 @@ build_catnip() {
     makepkg_deps "$build" catnip
     makepkg_install "$build" Catnip
     command -v catnipctl >/dev/null || die 'The built package did not install catnipctl.'
+}
+
+# Before Penumbra's own installer, which themes and enables the login screen it finds.
+install_greeter() {
+    PHASE="installing $(greeter_label)"
+    case $GREETER in
+        sddm) pacman -S --needed --noconfirm sddm ;;
+        mrrp) build_mrrp "$1" ;;
+    esac
+}
+
+build_mrrp() {
+    local build=$1/.cache/mrrp-build
+    PHASE='building Mrrp'
+    mv /root/penumbra-install/mrrp-build "$build"
+    mrrp_recipe "$build" >> "$build/PKGBUILD"
+    chown -R "$DESKTOP_USER:$DESKTOP_USER" "$build"
+    makepkg_deps "$build" mrrp
+    # Its tests are for Mrrp's developers, and some want more than a chroot has.
+    makepkg_install "$build" Mrrp --nocheck
+    [[ -x /usr/lib/mrrp/mrrpd ]] && command -v mrrp >/dev/null || die 'The built package did not install Mrrp.'
+}
+
+# What goes at the end of Mrrp's recipe: the commit fetched and shown before erasure, not whatever
+# GitHub has now, and without the program that shows themes in a window.
+mrrp_recipe() {
+    printf '\n# penumbra-install: build the commit fetched before disk erasure, and only the display manager.\n'
+    printf 'pkgname=(mrrp-git)\nsource=("mrrp::git+file://%s/mrrp.git#commit=%s")\n' "$1" "$MRRP_COMMIT"
 }
 
 install_dolphin() {
@@ -1197,7 +1293,7 @@ configure_snapshots() {
 }
 
 main() {
-    PENUMBRA_REF=$RELEASE_TAG PAWTH_REF=$PAWTH_RELEASE_TAG CATNIP_REF=$CATNIP_RELEASE_TAG
+    PENUMBRA_REF=$RELEASE_TAG PAWTH_REF=$PAWTH_RELEASE_TAG CATNIP_REF=$CATNIP_RELEASE_TAG MRRP_REF=$MRRP_DEFAULT_REF
     SELF=$(readlink -f -- "${BASH_SOURCE[0]}")
     while (( $# )); do
         case $1 in
@@ -1205,10 +1301,12 @@ main() {
             --penumbra-ref) PENUMBRA_REF=${2:?Missing branch/tag}; shift ;;
             --pawth-ref) PAWTH_REF=${2:?Missing branch/tag/commit}; shift ;;
             --catnip-ref) CATNIP_REF=${2:?Missing branch/tag}; shift ;;
+            --mrrp-ref) MRRP_REF=${2:?Missing branch/tag}; shift ;;
             --inside-chroot) configure_target; return ;;
             # Read-only checks for the interface; the final ones run again below.
             --check-disk) DISK=$(readlink -f -- "${2:?Missing disk}"); validate_disk; return ;;
             --check-packages) shift; check_repo_packages "$@"; return ;;
+            --check-mrrp-theme) check_mrrp_theme "${2:?Missing Penumbra branch/tag}"; return ;;
             *) die "Unknown option: $1" ;;
         esac
         shift

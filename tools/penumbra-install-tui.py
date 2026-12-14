@@ -34,8 +34,8 @@ MIN_ROOT_GIB = 32  # Plus the 1 GiB EFI partition; penumbra-install checks the s
 SETTING_KEYS = ('DISK', 'ROOT_FS', 'SNAPSHOTS', 'SWAP_MODE', 'SWAP_GIB', 'KERNEL', 'BOOTLOADER',
                 'GPU_NVIDIA_DRIVER', 'GPU_VIDEO_ACCEL', 'SOF_FIRMWARE', 'PRINTING',
                 'TIMEZONE', 'LOCALE', 'KEYMAP', 'LAYOUT', 'HOSTNAME', 'DESKTOP_USER',
-                'SUDO_USER_ENABLED', 'LOGIN_SHELL', 'FILE_MANAGER', 'EDITOR_CONFIG',
-                'EXTRA_PACKAGES', 'PENUMBRA_REF', 'PAWTH_REF', 'CATNIP_REF')
+                'SUDO_USER_ENABLED', 'LOGIN_SHELL', 'GREETER', 'FILE_MANAGER', 'EDITOR_CONFIG',
+                'EXTRA_PACKAGES', 'PENUMBRA_REF', 'PAWTH_REF', 'CATNIP_REF', 'MRRP_REF')
 
 # ─── Validation (penumbra-install's validate_settings checks the same rules again) ──
 
@@ -44,6 +44,8 @@ USER_RE = re.compile(r'[a-z_][a-z0-9_-]{0,30}')
 LOCALE_RE = re.compile(r'[a-z]{2,3}_[A-Z]{2}\.UTF-8')
 KEYMAP_RE = re.compile(r'[a-zA-Z0-9_-]+')
 LAYOUT_RE = re.compile(r'[a-z0-9_]+(,[a-z0-9_]+)*')
+# What a release's tag looks like, as v1.0.0; main is a branch.
+RELEASE_RE = re.compile(r'v?\d+(\.\d+)*')
 REF_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,199}')
 COMMIT_RE = re.compile(r'[0-9a-f]{40}')
 PACKAGE_RE = re.compile(r'[a-z0-9@_+][a-z0-9@._+-]{0,99}')
@@ -186,6 +188,16 @@ SHELLS = [
     Option('fish', 'fish', 'Penumbra\'s shell, with its prompt, colours and abbreviations.'),
     Option('bash', 'bash', 'Keep Bash as the login shell. fish stays installed for the terminal.'),
 ]
+GREETERS = [
+    Option('sddm', 'SDDM',
+           'The login screen of many desktops, from the repositories, with the Penumbra theme: a '
+           'clock and a password card over the wallpaper. The tried and tested choice.'),
+    Option('mrrp', 'Mrrp (built from source)',
+           'A small display manager with a login screen of its own for Penumbra: the clock stands in '
+           'an eclipse that answers while you type and opens into the desktop. It is young, so '
+           'know how to reach a text console (Ctrl+Alt+F3). Built on the new system from '
+           'source: it downloads a pinned Rust toolchain, which adds time and disk space.'),
+]
 FILE_MANAGERS = [
     Option('pawth', 'Pawth (built from source)',
            'Penumbra\'s companion file manager, themed to match, with drives, phones and network '
@@ -285,6 +297,14 @@ class System:
         if result.returncode == 0:
             return None
         lines = (result.stderr or result.stdout).strip().splitlines() or ['This disk cannot be used.']
+        return lines[-1].removeprefix('Error: ')
+
+    def check_mrrp_theme(self, ref):
+        """None when that Penumbra revision has a login screen for Mrrp, else the reason."""
+        result = self.run(self.installer, '--check-mrrp-theme', ref, timeout=120)
+        if result.returncode == 0:
+            return None
+        lines = (result.stderr or result.stdout).strip().splitlines() or ['Could not look for the Mrrp theme.']
         return lines[-1].removeprefix('Error: ')
 
     def check_packages(self, names):
@@ -408,6 +428,12 @@ class DemoSystem(System):
 
     def check_disk(self, path):
         return next(disk.problem for disk in self.disks() if disk.path == path)
+
+    def check_mrrp_theme(self, ref):
+        time.sleep(0.3)
+        if ref.startswith('v'):
+            return f'Penumbra {ref} has no theme for Mrrp. Choose a newer Penumbra revision, or SDDM.'
+        return None
 
     def check_packages(self, names):
         missing = [name for name in names if 'zz' in name]
@@ -1070,6 +1096,7 @@ class App:
             'PENUMBRA_REF': Project('PENUMBRA_REF', 'Penumbra', args.penumbra_url, args.release_tag, False),
             'PAWTH_REF': Project('PAWTH_REF', 'Pawth', args.pawth_url, args.pawth_tag, True),
             'CATNIP_REF': Project('CATNIP_REF', 'Catnip', args.catnip_url, args.catnip_tag, False),
+            'MRRP_REF': Project('MRRP_REF', 'Mrrp', args.mrrp_url, args.mrrp_default, False),
         }
         self.s = {
             'DISK': '', 'ROOT_FS': 'ext4', 'SNAPSHOTS': 'no', 'SWAP_MODE': 'partition', 'SWAP_GIB': '8',
@@ -1078,11 +1105,12 @@ class App:
             'GPU_VIDEO_ACCEL': 'yes', 'SOF_FIRMWARE': 'yes', 'PRINTING': 'no',
             'TIMEZONE': 'UTC', 'LOCALE': 'en_US.UTF-8', 'KEYMAP': 'us', 'LAYOUT': 'us',
             'HOSTNAME': 'penumbra', 'DESKTOP_USER': '', 'SUDO_USER_ENABLED': 'yes',
-            'LOGIN_SHELL': 'fish', 'FILE_MANAGER': 'pawth', 'EDITOR_CONFIG': 'yes',
+            'LOGIN_SHELL': 'fish', 'GREETER': 'sddm', 'FILE_MANAGER': 'pawth', 'EDITOR_CONFIG': 'yes',
             'EXTRA_PACKAGES': '',
             'PENUMBRA_REF': args.penumbra_ref or args.release_tag,
             'PAWTH_REF': args.pawth_ref or args.pawth_tag,
             'CATNIP_REF': args.catnip_ref or args.catnip_tag,
+            'MRRP_REF': args.mrrp_ref or args.mrrp_default,
         }
         self.disk = None
         self.layout_follows_keymap = True
@@ -1105,7 +1133,7 @@ class App:
     def ref_label(self, key):
         project, ref = self.projects[key], self.s[key]
         if ref == project.release:
-            return f'Release {ref} (default)'
+            return f'{"Release" if RELEASE_RE.fullmatch(ref) else "Branch"} {ref} (default)'
         if COMMIT_RE.fullmatch(ref):
             return f'Commit {ref[:10]}'
         return ref
@@ -1131,6 +1159,7 @@ class App:
     def rows(self):
         s, label = self.s, lambda options, key: next((o.label for o in options if o.key == key), key)
         pawth_used, catnip_used = s['FILE_MANAGER'] == 'pawth', s['BOOTLOADER'] == 'catnip'
+        mrrp_used = s['GREETER'] == 'mrrp'
         swap = {'partition': f'{s["SWAP_GIB"]} GiB partition', 'zram': 'zram (in memory)', 'none': 'none'}[s['SWAP_MODE']]
         on_off = lambda key, on='on', off='off': on if s[key] == 'yes' else off
         package_names = self.extra_packages()
@@ -1178,6 +1207,8 @@ class App:
             Row('item', 'LOGIN_SHELL', 'Login shell', s['LOGIN_SHELL'], help='fish with Penumbra\'s prompt, or bash.'),
             Row('section', label='Desktop'),
             Row('item', 'LAYOUT', 'Desktop keyboard', s['LAYOUT'], help='The keyboard layout of the desktop and the login screen, such as fr or us,fr.'),
+            Row('item', 'GREETER', 'Login screen', label(GREETERS, s['GREETER']),
+                help='Where you sign in, with the Penumbra theme: SDDM or Mrrp.'),
             Row('item', 'FILE_MANAGER', 'File manager', label(FILE_MANAGERS, s['FILE_MANAGER']),
                 help='Opened by Super+E and for folders: Pawth or Dolphin.'),
             Row('item', 'EDITOR_CONFIG', 'Neovim setup', on_off('EDITOR_CONFIG', 'Penumbra Neovim', 'not installed'),
@@ -1192,6 +1223,8 @@ class App:
                 help=f'The file manager\'s revision: a branch, a tag or a commit of {self.args.pawth_url}'),
             Row('item', 'CATNIP_REF', 'Catnip', self.ref_label('CATNIP_REF') if catnip_used else 'not used',
                 help=f'The boot manager\'s revision: a branch or a tag of {self.args.catnip_url}'),
+            Row('item', 'MRRP_REF', 'Mrrp', self.ref_label('MRRP_REF') if mrrp_used else 'not used (SDDM)',
+                help=f'The login screen\'s revision: a branch or a tag of {self.args.mrrp_url}'),
             Row('section'),
             Row('action', 'INSTALL', 'Review and install',
                 help='Check the settings, then continue to the download and the disk-erasure confirmation.'),
@@ -1517,6 +1550,11 @@ class App:
             self.s['LAYOUT'] = choice
             self.layout_follows_keymap = False
 
+    def edit_greeter(self):
+        choice = self.ui.choose('Login screen', GREETERS, self.s['GREETER'])
+        if choice:
+            self.s['GREETER'] = choice
+
     def edit_file_manager(self):
         choice = self.ui.choose('File manager', FILE_MANAGERS, self.s['FILE_MANAGER'])
         if choice:
@@ -1562,9 +1600,14 @@ class App:
     def edit_ref(self, key):
         project = self.projects[key]
         kinds = 'branch, tag or commit' if project.commit_ok else 'branch or tag'
+        if RELEASE_RE.fullmatch(project.release):
+            default = Option('release', f'Release {project.release} (recommended)',
+                             'The release this installer was made with.')
+        else:
+            default = Option('release', f'Branch {project.release} (recommended)',
+                             f'{project.name} has no release yet: this is the newest commit of its branch.')
         choice = self.ui.choose(f'{project.name} revision', [
-            Option('release', f'Release {project.release} (recommended)',
-                   'The release this installer was made with.'),
+            default,
             Option('list', 'Choose a branch or tag published on GitHub', f'Lists the branches and tags of {project.url}.'),
             Option('type', f'Type a {kinds}', 'For a revision that is not listed, such as a commit.' if project.commit_ok
                    else 'For example a branch you are testing.'),
@@ -1604,6 +1647,12 @@ class App:
             return
         self.edit_ref('CATNIP_REF')
 
+    def edit_mrrp_ref(self):
+        if self.s['GREETER'] != 'mrrp':
+            self.ui.message('Mrrp', 'Mrrp is only downloaded when it is the login screen.', 'warn')
+            return
+        self.edit_ref('MRRP_REF')
+
     # ── Review ──
 
     def problems(self):
@@ -1623,6 +1672,14 @@ class App:
             found.append(('GPU_NVIDIA_DRIVER', 'Choose the NVIDIA driver.'))
         if s['SNAPSHOTS'] == 'yes' and s['ROOT_FS'] != 'btrfs':
             found.append(('SNAPSHOTS', 'Snapshots need Btrfs.'))
+        if s['GREETER'] == 'mrrp':
+            self.ui.busy(f'Looking for the Mrrp theme in Penumbra {s["PENUMBRA_REF"]}...')
+            try:
+                problem = self.system.check_mrrp_theme(s['PENUMBRA_REF'])
+            except (OSError, subprocess.TimeoutExpired) as error:
+                problem = f'Could not look for the Mrrp theme: {error}'
+            if problem:
+                found.append(('PENUMBRA_REF', problem))
         return found
 
     def summary(self):
@@ -1640,6 +1697,8 @@ class App:
             sources.append(f'Pawth {self.ref_label("PAWTH_REF")}')
         if s['BOOTLOADER'] == 'catnip':
             sources.append(f'Catnip {self.ref_label("CATNIP_REF")}')
+        if s['GREETER'] == 'mrrp':
+            sources.append(f'Mrrp {self.ref_label("MRRP_REF")}')
         packages = wrap(s['EXTRA_PACKAGES'] or 'none', 60)
         rows = [
             ('Disk', self.disk_label()),
@@ -1655,6 +1714,7 @@ class App:
             ('Computer', s['HOSTNAME']),
             ('Account', f'{s["DESKTOP_USER"]}, ' + ('sudo with password' if s['SUDO_USER_ENABLED'] == 'yes' else 'no sudo')
              + f', {s["LOGIN_SHELL"]}'),
+            ('Login screen', label(GREETERS, s['GREETER'])),
             ('Desktop', f'Penumbra, {label(FILE_MANAGERS, s["FILE_MANAGER"])}'
              + (', Neovim setup' if s['EDITOR_CONFIG'] == 'yes' else '')),
             ('Packages', packages[0]),
@@ -1663,7 +1723,8 @@ class App:
         for name, value in rows:
             lines.append((f'{name:<13}{value}', 'error' if not name else ''))
         lines += [(' ' * 13 + more, '') for more in packages[1:]]
-        lines.append((f'{"Sources":<13}{", ".join(sources)}', ''))
+        for index, line in enumerate(wrap(', '.join(sources), 60)):
+            lines.append((f'{"" if index else "Sources":<13}{line}', ''))
         lines.append(('', ''))
         lines += [(line, 'dim') for line in wrap(
             'Next, without changing any disk: penumbra-install looks up every package in the Arch repositories, '
@@ -1695,12 +1756,15 @@ def parse_args(argv):
     parser.add_argument('--release-tag', default='v1.0.0')
     parser.add_argument('--pawth-tag', default='v1.0.0')
     parser.add_argument('--catnip-tag', default='v1.0.0')
+    parser.add_argument('--mrrp-default', default='main', help='a branch, as long as Mrrp has no release')
     parser.add_argument('--penumbra-url', default='https://github.com/TLia1/Panumbra.git')
     parser.add_argument('--pawth-url', default='https://github.com/TLia1/Pawth.git')
     parser.add_argument('--catnip-url', default='https://github.com/TLia1/Catnip.git')
+    parser.add_argument('--mrrp-url', default='https://github.com/TLia1/mrrp.git')
     parser.add_argument('--penumbra-ref')
     parser.add_argument('--pawth-ref')
     parser.add_argument('--catnip-ref')
+    parser.add_argument('--mrrp-ref')
     args = parser.parse_args(argv)
     if not args.demo and not (args.installer and args.output):
         parser.error('--installer and --output are required (or use --demo)')

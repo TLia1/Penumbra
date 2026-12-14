@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 
 sys.dont_write_bytecode = True
@@ -63,6 +64,98 @@ class Distributions(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stderr, '')
                 self.assertNotRegex(result.stdout, r'@@[A-Z_]+@@')
+
+
+class LoginScreens(unittest.TestCase):
+    """install.sh sets up SDDM and Mrrp where it finds them, and says so when there is neither."""
+    # A made-up computer: which units it has, what its display-manager.service links to, and the
+    # files the installer would write, printed instead.
+    COMPUTER = """
+UNIT_DIRS=("$HOME/units") DISPLAY_MANAGER_LINK=$HOME/display-manager.service MRRP_THEME=$HOME/mrrp-theme
+WORK_DIR=$HOME BACKUP=$HOME OFFLINE=1 SERVICES=()
+mkdir "$HOME/units"
+for unit in $1; do touch "$HOME/units/$unit.service"; done
+[[ -z $2 ]] || ln -s "$HOME/units/$2.service" "$DISPLAY_MANAGER_LINK"
+is_vm() { false; }
+install_file() { echo "file $2"; }
+systemctl() { [[ $1 == is-enabled ]] || echo "systemctl $*"; }
+mrrp() { if [[ $2 == list ]]; then printf '  default\n* %s\n' "${MRRP_NOW:-default}"; else echo "mrrp $*"; fi; }
+"""
+
+    def computer(self, units, enabled, script):
+        result = bash(self.COMPUTER + script, 'arch', units, enabled)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout, result.stderr
+
+    def test_only_the_installed_ones_get_files(self):
+        for units, sddm, mrrp in (('sddm', True, False), ('mrrp', False, True), ('sddm mrrp', True, True), ('', False, False)):
+            with self.subTest(units=units):
+                out, _ = self.computer(units, '', 'install_system_files')
+                self.assertEqual('file /usr/share/sddm/themes/penumbra/Main.qml' in out, sddm)
+                self.assertEqual('file /etc/sddm.conf.d/90-penumbra.conf' in out, sddm)
+                self.assertEqual('file /etc/mrrp/themes/penumbra/theme.slint' in out, mrrp)
+                self.assertEqual('file /etc/mrrp/conf.d/90-penumbra.toml' in out, mrrp)
+                self.assertEqual('mrrp theme apply penumbra' in out, mrrp)
+                self.assertIn('file /usr/share/icons/Penumbra-Cursors/', out)
+
+    def test_warns_when_there_is_neither(self):
+        _, err = self.computer('', '', 'check_login_screen')
+        self.assertIn('Neither SDDM nor Mrrp is installed', err)
+        self.assertIn('without a graphical login screen', err)
+        _, err = self.computer('gdm', 'gdm', 'check_login_screen')
+        self.assertIn('gdm stays your login screen', err)
+        for units in ('sddm', 'mrrp', 'sddm mrrp'):
+            self.assertEqual(self.computer(units, '', 'check_login_screen')[1], '', units)
+
+    def test_enables_one_unless_one_is_enabled(self):
+        for units, enabled, expected in (
+                ('sddm', '', 'systemctl enable --force sddm'), ('mrrp', '', 'systemctl enable --force mrrp'),
+                ('sddm mrrp', '', 'systemctl enable --force sddm'), ('sddm mrrp', 'mrrp', None),
+                ('sddm gdm', 'gdm', None), ('gdm', 'gdm', None), ('', '', None),
+                # A link that a removed display manager left behind is replaced.
+                ('mrrp', 'gone', 'systemctl enable --force mrrp')):
+            with self.subTest(units=units, enabled=enabled):
+                out, err = self.computer(units, enabled, 'enable_services')
+                calls = [line for line in out.splitlines() if line.startswith('systemctl')]
+                self.assertEqual(calls, [expected] if expected else [])
+                self.assertEqual('gdm stays the login screen' in err, units == 'sddm gdm')
+
+    def test_mrrp_theme_choice_is_yours_after_the_first_run(self):
+        # Already chosen: nothing to do. Added now: applied. There before, with another one chosen: kept.
+        out, _ = self.computer('mrrp', '', 'MRRP_NOW=penumbra; install_system_files')
+        self.assertNotIn('theme apply', out)
+        out, _ = self.computer('mrrp', '', 'mkdir "$MRRP_THEME"; touch "$MRRP_THEME/theme.slint"; MRRP_NOW=side-panel; install_system_files')
+        self.assertIn('Mrrp keeps its theme, side-panel', out)
+        self.assertNotIn('mrrp theme apply penumbra\n', out.replace('sudo mrrp theme apply penumbra\n', ''))
+
+    def test_offline_keyboard_reaches_both(self):
+        out, _ = self.computer('sddm mrrp', '', """
+localectl() { :; }
+install_file() { echo "file $2"; cat "$1"; }
+settings=([kb_layout]=us,fr [kb_variant]=,latin9 [kb_options]=caps:escape)
+set_login_keyboard
+""")
+        self.assertIn('Option "XkbLayout" "us,fr"', out)
+        self.assertIn('file /etc/vconsole.conf', out)
+        for line in ('XKBLAYOUT=us,fr', 'XKBVARIANT=,latin9', 'XKBOPTIONS=caps:escape'):
+            self.assertEqual(out.splitlines().count(line), 1, line)
+
+    def test_mrrp_theme_has_its_files(self):
+        theme = ROOT / 'system/etc/mrrp/themes/penumbra'
+        with (theme / 'theme.toml').open('rb') as file:
+            settings = tomllib.load(file)
+        source = (theme / settings['theme']['entry']).read_text()
+        pictures = list(settings['defaults'].values()) + re.findall(r'@image-url\("([^"]+)"\)', source)
+        self.assertGreater(len(pictures), 8)
+        for name in pictures:
+            self.assertTrue((theme / name).is_file(), name)
+        # The theme draws the moon where tools/build-mrrp-theme.py leaves room for it.
+        tool = (ROOT / 'tools/build-mrrp-theme.py').read_text()
+        _, sun, radius, water = (int(re.search(pattern, tool)[1]) for pattern in
+                                 (r'SUN = \((\d+)', r'SUN = \(\d+, (\d+)\)', r'\nR = (\d+)', r'\nWATER = (\d+)'))
+        self.assertIn(f'sun-y: root.height / 2 - {800 - sun}px * root.cover', source)
+        self.assertIn(f'root.height / 2 + {water - 800}px * root.cover', source)
+        self.assertIn(f'radius: {radius}px * root.cover', source)
 
 
 def settings_defaults():

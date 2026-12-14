@@ -38,14 +38,16 @@ Penumbra is a Wayland desktop bundle for Arch Linux and derivatives. MangoWM man
 | `tools/build-arch-packages.sh` | Builds the four Arch packages from the current source checkout, including local changes. |
 | `tools/build-boot-assets.py` | Renders the source boot artwork into GRUB, Limine, rEFInd, Catnip, and Plymouth assets. |
 | `tools/build-cursors.py` | Turns the authored cursor SVGs into the installed Xcursor theme and its standard cursor names. |
+| `tools/build-mrrp-theme.py` | Draws the three aligned pictures of the Mrrp login screen: the lake and sky, the corona, and the bright edge of the moon. |
 | `tools/build-palette.py` | Renders `palette/palette.toml` into the checked-in colour files and app themes. |
 | `tools/build-shaders.py` | Compiles the GLSL fragment shader sources into Qt `.qsb` shader binaries used by Quickshell. |
 | `tools/build-wallpapers.py` | Converts wallpaper SVGs to PNGs and generates the transparent scene layers and placement data used for animated wallpapers; name wallpapers to rebuild only those. |
 | `tools/draw-umbra.py` | Generates `assets/wallpaper-umbra.svg` (ridges, trees and ripples from seeded noise); edit it rather than the SVG. |
 | `tools/install-boot.py` | Applies and restores optional boot themes through guarded, backed-up transactions; it does not install bootloaders or write boot sectors. |
 | `tools/install-neovim.sh` | Installs only the Neovim configuration and backs up any configuration it replaces. |
+| `tools/landscape.py` | Seeded noise, ridges, trees and stars shared by `draw-umbra.py` and `build-mrrp-theme.py`. |
 | `tools/penumbra-install.sh` | Fresh-install script for a UEFI-booted Arch ISO. It validates the settings chosen in `penumbra-install-tui.py`, partitions and formats the selected disk after a typed confirmation, installs Arch, the chosen boot loader and Penumbra, and is tested separately from the normal desktop installer. |
-| `tools/penumbra-install-tui.py` | Full-screen curses interface for `penumbra-install.sh`: disk, filesystem, boot loader, drivers, account, file manager, additional packages and source revisions. It only writes a settings file; `--demo` previews it with invented disks. |
+| `tools/penumbra-install-tui.py` | Full-screen curses interface for `penumbra-install.sh`: disk, filesystem, boot loader, drivers, account, login screen, file manager, additional packages and source revisions. It only writes a settings file; `--demo` previews it with invented disks. |
 | `tools/preview-polish.py` | Captures selected Quickshell components with deterministic sample data for visual review. |
 | `tools/preview-widgets.py` | Runs the QML preview harness for shell widgets using offline sample services/data. |
 | `tools/render-install.py` | Renders the stock files with the selected palette before the installer compares them with destination files. |
@@ -137,7 +139,7 @@ Each file under `palette/templates/apps/` generates the same relative app file d
 
 ### Desktop colour templates
 
-These templates write into `config/`, `share/`, or the SDDM theme at the matching relative destination. Their rendered counterparts provide the role shown below.
+These templates write into `config/`, `share/`, or the SDDM and Mrrp themes at the matching relative destination. Their rendered counterparts provide the role shown below.
 
 | Template | Generated file's role |
 |---|---|
@@ -156,6 +158,7 @@ These templates write into `config/`, `share/`, or the SDDM theme at the matchin
 | `palette/templates/config/swaylock/config` | Fallback swaylock screen colours. |
 | `palette/templates/share/color-schemes/Penumbra.colors` | Desktop-wide KDE colour scheme file. |
 | `palette/templates/share/gtksourceview-5/styles/penumbra.xml` and `penumbra-light.xml` | Dark and light syntax highlighting for GtkSourceView editors. |
+| `palette/templates/system/etc/mrrp/themes/penumbra/palette.slint` | Palette read by the Mrrp login screen. |
 | `palette/templates/system/usr/share/sddm/themes/penumbra/palette.js` | Palette read by the SDDM greeter QML. |
 
 ## Configuration files
@@ -443,6 +446,12 @@ These images and short animations are documentation/design captures rather than 
 
 | Path | What it does |
 |---|---|
+| `system/etc/mrrp/conf.d/90-penumbra.toml` | Gives Mrrp's login screen the Penumbra cursors. |
+| `system/etc/mrrp/themes/penumbra/theme.toml` | Registers the theme with Mrrp, names its pictures and how they are cut to each monitor. |
+| `system/etc/mrrp/themes/penumbra/theme.slint` | Mrrp login screen: the eclipse and its clock, password entry, people, sessions, keyboard layouts and power. |
+| `system/etc/mrrp/themes/penumbra/palette.slint` | Generated palette of the Mrrp login screen. |
+| `system/etc/mrrp/themes/penumbra/wallpaper.png`, `corona.png`, `limb.png` | Pictures drawn by `tools/build-mrrp-theme.py`; they line up, so rebuild them together. |
+| `system/etc/mrrp/themes/penumbra/icons/*.svg` | Icons of the Mrrp login screen: arrow, caps lock, chevron, person, screen and the power actions. |
 | `system/etc/sddm.conf.d/90-penumbra.conf` | Configures SDDM to use the Penumbra theme and desktop login behavior. |
 | `system/etc/udev/rules.d/90-penumbra-battery.rules` | Grants the desktop's battery charge-limit integration access through the appropriate device rule. |
 | `system/usr/share/sddm/themes/penumbra/metadata.desktop` | Registers the greeter theme with SDDM. |

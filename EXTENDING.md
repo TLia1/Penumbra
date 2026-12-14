@@ -41,7 +41,7 @@ distro/fedora/
 | `pkg_versions PKG...` | Print `name version` per line (kept in the backup). |
 | `pkg_remove PKG...` | Remove them without asking. |
 
-and may set `LEGACY_PACKAGES` (packages an earlier Penumbra replaced, offered for removal; empty by default), `PLYMOUTH_PACKAGES` (default `(plymouth)`) and `SERVICES` (system units enabled besides SDDM; default `(bluetooth NetworkManager)`). `tests/test_install.py` checks every folder sets them all.
+and may set `LEGACY_PACKAGES` (packages an earlier Penumbra replaced, offered for removal; empty by default), `PLYMOUTH_PACKAGES` (default `(plymouth)`) and `SERVICES` (system units enabled besides the login screen; default `(bluetooth NetworkManager)`). Leave the login screen out of `PACKAGES`: `install.sh` sets up SDDM or Mrrp when it finds one and warns when there is neither. `tests/test_install.py` checks every folder sets them all.
 
 A sketch for Fedora, untested, to show the shape:
 
@@ -49,7 +49,7 @@ A sketch for Fedora, untested, to show the shape:
 DISTRO_NAME='Fedora'
 DISTRO_GLYPH=''
 DISTRO_UPDATE_COMMAND='sudo dnf upgrade'
-PACKAGES=(mangowm quickshell sddm kitty fish ...)
+PACKAGES=(mangowm quickshell kitty fish ...)
 
 pkg_install() {
     local confirm=()
@@ -77,7 +77,7 @@ Penumbra's common files assume a few things every mainstream distribution provid
 
 - **Packages that may not be packaged**: MangoWM, Quickshell 0.3 and awww are new; some distributions need a third-party repository (Fedora COPR, an Ubuntu PPA) or a build. Say so in the README rather than adding repositories silently.
 - **Paths**: fish at `/usr/bin/fish` (`config/kitty/kitty.conf`), Quickshell at `/usr/bin/quickshell` (`config/systemd/user/penumbra-shell.service`), the emoji list at `/usr/share/unicode/emoji/emoji-test.txt` (`Launcher.qml`). If one differs, put a replacement for that file in `distro/NAME/config/`, or turn the path into a placeholder (below).
-- **SDDM's PAM file** `/etc/pam.d/sddm`: `install.sh` adds the two gnome-keyring lines when they are missing.
+- **The login screen's PAM file**, `/etc/pam.d/sddm` or `/etc/pam.d/mrrp`: `install.sh` adds the two gnome-keyring lines when they are missing. It finds both display managers by their unit, `sddm.service` or `mrrp.service`.
 - **Boot themes** (`tools/install-boot.py`): the GRUB theme needs `grub-mkconfig` and `/boot/grub` (Fedora and openSUSE use `grub2-*` and `/boot/grub2`, so it is skipped there); the Plymouth integration rebuilds the initramfs with mkinitcpio and stops safely anywhere else. Supporting dracut or initramfs-tools means a second branch in `apply_plymouth()`, with tests next to the mkinitcpio ones in `tests/test_boot.py`. Until then the themes in `boot/` can be installed by hand.
 
 Then run the tests and an install in a virtual machine of that distribution.

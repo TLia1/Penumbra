@@ -69,6 +69,36 @@ image dimensions and alignment for both files; foreground masks are omitted from
 and wallpaper cycling. A missing mask leaves the normal wallpaper alone. The lock screen
 continues to use the unmodified wallpaper.
 
+## Login screens
+
+Penumbra draws its login screen for two display managers. `install.sh` installs the theme of each one it finds (see [Login screen](installation.md#login-screen)).
+
+**SDDM**: the clock and a password card over the wallpaper. Its background is set in `theme.conf`.
+
+**Mrrp**: a total eclipse over a black lake. The time stands inside the moon, and the corona answers you: it flares with each key, a bead of light runs round the edge while your password is checked, it turns rose when it is refused, and the eclipse opens into the desktop when you are in. The password field also holds the other people and the keyboard layouts; the session and power buttons are in the bottom right corner. Everything works from the keyboard: type to enter your password, Tab to move, Esc to return to the password.
+
+Change the Mrrp theme's options in `/etc/mrrp/mrrp.toml`, or in a file of your own in `/etc/mrrp/conf.d/` such as `95-mine.toml`:
+
+```toml
+version = 1
+
+[theme_options]
+accent = "#8fd0f0"     # the light, the password ring and what is chosen
+motion = false         # nothing moves
+wordmark = ""          # no PENUMBRA in the corner
+```
+
+| Option | Default | What it changes |
+|---|---|---|
+| `accent`, `light`, `alarm` | violet, violet, rose | Colours of the controls, of the corona, and of a refused password |
+| `wordmark` | `"PENUMBRA"` | The word in the bottom left corner; `""` for none |
+| `eclipse` | `true` | The moon and corona; without them the clock stands over the picture alone |
+| `motion` | `true` | `false` stops every movement and transition |
+| `wallpaper`, `corona`, `limb` | the theme's pictures | The background and the two layers of the eclipse. With a picture of your own, also set `eclipse = false` |
+| `frost` | from `wallpaper` | The blurred picture behind the panels |
+
+`mrrp theme options penumbra` lists them, `mrrp theme apply NAME` changes the theme, and `mrrp check` tells you what is wrong with your settings. Preview a change without signing out with `mrrp-preview /etc/mrrp/themes/penumbra` (from the `mrrp-preview-git` package).
+
 ## Theme commands
 
 **Corners**: `penumbra-corners rounded|sharp|toggle` switches the whole desktop at once: every shell surface, MangoWM's windows, the rofi fallback, Satty and the Fastfetch box. The choice is kept in `~/.local/state/penumbra/corners`; MangoWM reads it on every load and `./install.sh` puts it back after copying the (rounded) configs. The SDDM greeter stays rounded.

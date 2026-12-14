@@ -18,6 +18,9 @@ python tools/build-palette.py
 python tools/build-wallpapers.py
 ./install.sh
 
+# Redraw the pictures of the Mrrp login screen
+python tools/build-mrrp-theme.py
+
 # Recompile the shell's shaders after editing one (needs qt6-shadertools)
 python tools/build-shaders.py
 
@@ -30,6 +33,9 @@ quickshell -c penumbra ipc show   # list the shell's IPC commands
 
 # Preview SDDM without logging out; close preview when finished
 sddm-greeter-qt6 --test-mode --theme /usr/share/sddm/themes/penumbra
+
+# Preview the Mrrp login screen from the checkout (mrrp-preview-git); it reloads as you edit
+mrrp-preview system/etc/mrrp/themes/penumbra
 ```
 
 ## Files and destinations
@@ -39,8 +45,8 @@ sddm-greeter-qt6 --test-mode --theme /usr/share/sddm/themes/penumbra
 - `bin/` → `~/.local/bin/` (session, power and graceful exit, idle, screenshot, screen recording, casting, clipboard, calendar, color picker, OSD, update, GPU reading, wallpaper and shell IPC scripts).
 - `config/quickshell/penumbra/` → the Penumbra shell (QML), run by `penumbra-shell.service`.
 - `share/` → `~/.local/share/` (KDE color scheme and violet icon overlay).
-- `assets/wallpaper*.png` (Moonwake, Umbra, Night, Dawn, Eclipse and the curated preset scenes, each with a wordmark-free variant) → `~/.local/share/penumbra/`; `lock.png` there links to the clean variant of the current scene. After editing a wallpaper SVG, run `tools/build-wallpapers.py` to re-render them and the SDDM copy; it also splits the animated scenes into layers under `config/quickshell/penumbra/` and compiles their shaders (needs `qt6-shadertools`). Name wallpapers (`tools/build-wallpapers.py wallpaper-umbra`) to re-render only those. Umbra's SVG is generated: edit `tools/draw-umbra.py` and run it, then build `wallpaper-umbra`.
-- `system/` mirrors absolute system paths: SDDM configuration and complete theme, and the cursor theme.
+- `assets/wallpaper*.png` (Moonwake, Umbra, Night, Dawn, Eclipse and the curated preset scenes, each with a wordmark-free variant) → `~/.local/share/penumbra/`; `lock.png` there links to the clean variant of the current scene. After editing a wallpaper SVG, run `tools/build-wallpapers.py` to re-render them and the SDDM copy; it also splits the animated scenes into layers under `config/quickshell/penumbra/` and compiles their shaders (needs `qt6-shadertools`). Name wallpapers (`tools/build-wallpapers.py wallpaper-umbra`) to re-render only those. Umbra's SVG is generated: edit `tools/draw-umbra.py` and run it, then build `wallpaper-umbra`. The Mrrp theme's pictures come from `tools/build-mrrp-theme.py`; both draw their landscape with `tools/landscape.py`.
+- `system/` mirrors absolute system paths: the configuration and complete theme of SDDM and of Mrrp (each installed only where that login screen is), and the cursor theme.
 - `palette/` holds the palette and the templates of the generated colour files (see [Edit the source palette](appearance.md#edit-the-source-palette)).
 - `apps/` holds colours for apps Penumbra doesn't install, used only when the app is (see [Application themes](appearance.md#application-themes)).
 - `share/kio/servicemenus/penumbra-wallpaper.desktop` and `share/pawth/actions/penumbra-wallpaper.desktop` → Dolphin and Pawth right-click **Set as Wallpaper** for images, GIFs and videos.

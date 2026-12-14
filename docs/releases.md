@@ -88,7 +88,8 @@ That installer predates version receipts. After it succeeds, remove
 Update `VERSION`, the standalone `RELEASE_TAG` in `tools/penumbra-install.sh` and
 these migration notes together. In the same script, set `PAWTH_RELEASE_TAG` and
 `CATNIP_RELEASE_TAG` to the published Pawth and Catnip releases to install by
-default. Copy the three tags to the defaults of `tools/penumbra-install-tui.py`,
+default, and `MRRP_DEFAULT_REF` to Mrrp's first release once it has one (until then
+it is the `main` branch). Copy the four to the defaults of `tools/penumbra-install-tui.py`,
 which only its `--demo` uses; `tests/test_arch_tui.py` fails while they differ.
 Document moves, retired stock files and any preference conversions in both
 directions, and implement them in the installer before tagging.

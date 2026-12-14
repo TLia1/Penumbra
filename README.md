@@ -1,6 +1,6 @@
 # PENUMBRA
 
-Penumbra is a black-and-violet Wayland desktop for Arch Linux and its derivatives, including EndeavourOS and CachyOS. MangoWM tiles the windows. Save the apps and tags for a project, then type its workspace name in the launcher to resume it. A Quickshell bar puts workspaces, media, and system controls above a moonlit alpine lake. The same palette carries through the SDDM login screen, Kitty terminal, Fish prompt, and Neovim editor.
+Penumbra is a black-and-violet Wayland desktop for Arch Linux and its derivatives, including EndeavourOS and CachyOS. MangoWM tiles the windows. Save the apps and tags for a project, then type its workspace name in the launcher to resume it. A Quickshell bar puts workspaces, media, and system controls above a moonlit alpine lake. The same palette carries through the login screen (SDDM or [Mrrp](https://github.com/TLia1/mrrp)), Kitty terminal, Fish prompt, and Neovim editor.
 
 ![A tiled Penumbra workspace with browser, editor and file manager](previews/workspace.png)
 
@@ -19,6 +19,8 @@ penumbra-install
 ```
 
 To install **from source**, open a terminal in the checkout and run `./install.sh` as your desktop user. To preview changes first, run `./install.sh --plan` (or `penumbra-install --plan` for packages).
+
+Penumbra has a theme for two login screens, SDDM and Mrrp. The installer sets up the ones it finds and warns you when there is neither; it doesn't install one (on Arch: `sudo pacman -S sddm`).
 
 The installer backs up the files it replaces and asks separately before changing boot themes. For upgrades, rollback, and removal, see the [release guide](docs/releases.md) and [uninstall instructions](docs/installation.md#uninstall).
 

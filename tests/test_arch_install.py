@@ -101,6 +101,57 @@ class ArchInstaller(unittest.TestCase):
             self.assertIn('no Limine theme', check.stderr)
             self.assertIn('No disk has been erased', check.stderr)
 
+    def test_mrrp_preflight_fetches_the_branch_and_needs_its_penumbra_theme(self):
+        theme = 'system/etc/mrrp/themes/penumbra/theme.slint'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {**os.environ, 'HOME': directory, 'GIT_CONFIG_NOSYSTEM': '1'}
+
+            def commit(name, files):
+                path = root / name
+                git = ['git', '-C', str(path), '-c', 'user.name=Test', '-c', 'user.email=test@example.org']
+                if not path.exists():
+                    path.mkdir()
+                    subprocess.run([*git, 'init', '-q', '-b', 'main'], env=env, check=True)
+                for rel, text in files.items():
+                    (path / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (path / rel).write_text(text)
+                subprocess.run([*git, 'add', '.'], env=env, check=True)
+                subprocess.run([*git, 'commit', '-qm', 'change'], env=env, check=True)
+                return path, git
+
+            penumbra, git = commit('penumbra', {'VERSION': '1.0.0\n'})
+            subprocess.run([*git, 'tag', 'old'], env=env, check=True)
+            commit('penumbra', {theme: 'export component Theme inherits Window { }\n'})
+            mrrp, git = commit('mrrp', {'packaging/PKGBUILD': 'pkgname=(mrrp-git mrrp-preview-git)\nsource=(online)\n',
+                                        'packaging/mrrp.install': '', 'rust-toolchain.toml': ''})
+            head = subprocess.check_output([*git, 'rev-parse', 'HEAD'], env=env, text=True).strip()
+            env.update(PENUMBRA=penumbra.as_uri(), MRRP=mrrp.as_uri(), DIRECTORY=directory)
+
+            # What the interface asks before the review.
+            for ref, ok, message in (('main', True, ''), ('old', False, 'has no theme for Mrrp'),
+                                     ('gone', False, 'Could not look into Penumbra gone')):
+                with self.subTest(ref=ref):
+                    check = bash('PENUMBRA_URL=$PENUMBRA; check_mrrp_theme "$REF"', env={**env, 'REF': ref})
+                    self.assertEqual(check.returncode == 0, ok, check.stderr)
+                    self.assertIn(message, check.stderr)
+            fetch = '''
+                WORK=$DIRECTORY/work-$REF; mkdir "$WORK"
+                git clone -q --branch "$REF" "$PENUMBRA" "$WORK/Penumbra"
+                MRRP_URL=$MRRP MRRP_REF=$MRRP_DEFAULT_REF PENUMBRA_REF=$REF GREETER=mrrp
+                fetch_mrrp; echo "$MRRP_COMMIT"; cat "$WORK/mrrp-build/PKGBUILD"; mrrp_recipe /build
+            '''
+            check = bash(fetch, env={**env, 'REF': 'main'})
+            self.assertEqual(check.returncode, 0, check.stderr)
+            lines = check.stdout.splitlines()
+            self.assertEqual(lines[0], head)
+            # Later lines of a PKGBUILD win: only the display manager, from the commit shown.
+            self.assertEqual(lines[-2:], ['pkgname=(mrrp-git)', f'source=("mrrp::git+file:///build/mrrp.git#commit={head}")'])
+            check = bash(fetch, env={**env, 'REF': 'old'})
+            self.assertNotEqual(check.returncode, 0)
+            self.assertIn('has no theme for Mrrp', check.stderr)
+            self.assertIn('No disk has been erased', check.stderr)
+
     def test_graphics_detects_hybrid_gpus_but_ignores_nvidia_audio(self):
         with tempfile.TemporaryDirectory() as directory:
             devices = Path(directory)
@@ -322,12 +373,14 @@ copy_boot_tree "$TEST_SOURCE" "$TEST_DEST"
         with tempfile.TemporaryDirectory() as directory:
             result = bash('''
 OFFLINE=1 BACKUP=$HOME SERVICES=()
+UNIT_DIRS=("$HOME/units") DISPLAY_MANAGER_LINK=$HOME/display-manager.service
+mkdir "$HOME/units"; touch "$HOME/units/sddm.service"
 systemctl() { printf '%s\\n' "$*" >> "$HOME/calls"; }
 enable_services
 cat "$HOME/calls"
 ''', env={**os.environ, 'HOME': directory}, installer=ROOT / 'install.sh')
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn('enable sddm', result.stdout)
+            self.assertIn('enable --force sddm', result.stdout)
             self.assertNotIn('--now', result.stdout)
             self.assertNotIn('daemon-reload', result.stdout)
 
@@ -352,8 +405,9 @@ cat "$HOME/calls"
         KERNEL='linux', BOOTLOADER='catnip', GPU_NVIDIA_DRIVER='none', GPU_VIDEO_ACCEL='yes',
         SOF_FIRMWARE='yes', PRINTING='no', TIMEZONE='UTC', LOCALE='en_US.UTF-8', KEYMAP='us',
         LAYOUT='us', HOSTNAME='penumbra', DESKTOP_USER='penumbratest', SUDO_USER_ENABLED='yes',
-        LOGIN_SHELL='fish', FILE_MANAGER='pawth', EDITOR_CONFIG='yes', EXTRA_PACKAGES='bat git-delta',
-        PENUMBRA_REF='v1.0.0', PAWTH_REF='v1.0.0', CATNIP_REF='v1.0.0')
+        LOGIN_SHELL='fish', GREETER='mrrp', FILE_MANAGER='pawth', EDITOR_CONFIG='yes',
+        EXTRA_PACKAGES='bat git-delta',
+        PENUMBRA_REF='v1.0.0', PAWTH_REF='v1.0.0', CATNIP_REF='v1.0.0', MRRP_REF='main')
 
     # Validation reads only inventories: the disk, keymap and size checks are mocked.
     VALIDATION_MOCKS = """
@@ -423,11 +477,13 @@ GPU_INTEL=1 GPU_AMD=0 GPU_NVIDIA=0
             (dict(DESKTOP_USER='root'), 'Invalid username'),
             (dict(DESKTOP_USER='bin'), 'system account'),
             (dict(LOGIN_SHELL='zsh'), 'Invalid login shell'),
+            (dict(GREETER='gdm'), 'Invalid login screen'),
             (dict(FILE_MANAGER='thunar'), 'Invalid file manager'),
             (dict(EXTRA_PACKAGES='vim $(id)'), 'Invalid package name'),
             (dict(PENUMBRA_REF='03f9dce408753fecc090833ec573255a5093a225'), 'needs a branch or tag'),
             (dict(PAWTH_REF='../main'), 'Invalid Pawth'),
             (dict(CATNIP_REF='-main'), 'Catnip needs'),
+            (dict(MRRP_REF='a..b'), 'Mrrp needs'),
         ]
         for changes, message in cases:
             with self.subTest(changes=changes):
@@ -523,6 +579,13 @@ GPU_INTEL=1 GPU_AMD=0 GPU_NVIDIA=0
         self.assertFalse({'refind', 'grub', 'limine', 'catnip', 'sof-firmware', 'btrfs-progs', 'dolphin'} & set(packages))
         self.assertIn('refind', planned('BOOTLOADER=refind'))
         self.assertIn('limine', planned('BOOTLOADER=limine'))
+        # The login screen: SDDM from the repositories by default, Mrrp from source.
+        packages = planned(':')
+        self.assertIn('sddm', packages)
+        self.assertNotIn('rustup', packages)
+        packages = planned('GREETER=mrrp')
+        self.assertIn('rustup', packages)
+        self.assertNotIn('sddm', packages)
 
     def test_target_fstab_drops_subvolid_and_adds_only_our_swap(self):
         result = bash("""

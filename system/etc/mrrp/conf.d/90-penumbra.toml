@@ -1,0 +1,7 @@
+# The desktop's cursor on Mrrp's login screen. Files here are read after /etc/mrrp/mrrp.toml, so
+# what they set wins; for your own, add one that sorts later, such as 95-mine.toml.
+version = 1
+
+[cursor]
+theme = "Penumbra-Cursors"
+size = 28

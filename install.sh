@@ -16,6 +16,13 @@ XKB_RULES=/usr/share/X11/xkb/rules/base.lst
 LEGACY_PROCESSES=(waybar mako swaybg)
 LEGACY_CONFIGS=(waybar mako)
 
+# Where systemd units are, to see which login screens are installed, and the link that says which
+# of them the computer starts.
+UNIT_DIRS=(/etc/systemd/system /usr/local/lib/systemd/system /usr/lib/systemd/system)
+DISPLAY_MANAGER_LINK=/etc/systemd/system/display-manager.service
+MRRP_PAGE=https://github.com/TLia1/mrrp
+MRRP_THEME=/etc/mrrp/themes/penumbra
+
 usage() {
     cat <<EOF
 Usage: ./install.sh [part] [options]
@@ -48,6 +55,10 @@ Settings (detected on the first run, then remembered in $SETTINGS_FILE):
   --idle-suspend MIN   Minutes idle before suspending on battery, or never.
   --automount on|off   Mount USB drives, memory cards and phones when plugged in.
 The shell's Settings pages (Super+,) change all but the login shell, at once.
+
+Login screen: Penumbra has a theme for SDDM and one for Mrrp ($MRRP_PAGE).
+  It installs neither. It sets up the ones it finds, keeps the one that is
+  enabled, and warns when there is none.
 
 Other options:
   -y, --yes            Don't ask about the settings; use the saved or detected ones.
@@ -442,17 +453,75 @@ remove_legacy_packages() {
     done
 }
 
-# The common system/ files, then the distribution's, which can replace them.
+# Penumbra has a login screen theme for SDDM and one for Mrrp. Which of the two is there is up to
+# you: it sets up what it finds.
+
+# unit_file NAME: whether NAME.service is installed. Also right in a chroot, without a running
+# systemd, and for a masked unit, which links to /dev/null.
+unit_file() {
+    local dir
+    for dir in "${UNIT_DIRS[@]}"; do
+        [[ ! -f $dir/$1.service ]] || return 0
+    done
+    return 1
+}
+
+# The installed ones of sddm and mrrp, one per line.
+login_screens() {
+    local name
+    for name in sddm mrrp; do
+        if unit_file "$name"; then echo "$name"; fi
+    done
+}
+
+# The login screen that starts with the computer, whichever it is, e.g. "gdm". Nothing if there is
+# none, or if it has been uninstalled.
+enabled_login_screen() {
+    [[ -e $DISPLAY_MANAGER_LINK ]] || return 0
+    basename "$(readlink -f "$DISPLAY_MANAGER_LINK")" .service
+}
+
+# What people call it.
+screen_name() { case $1 in sddm) echo SDDM ;; mrrp) echo Mrrp ;; *) echo "$1" ;; esac; }
+
+check_login_screen() {
+    local found other
+    mapfile -t found < <(login_screens)
+    case ${found[*]} in
+        'sddm mrrp') echo 'Found SDDM and Mrrp; both get their Penumbra theme.' ;;
+        sddm) echo 'Found SDDM.' ;;
+        mrrp) echo 'Found Mrrp.' ;;
+        *)
+            other=$(enabled_login_screen)
+            if [[ -n $other ]]; then
+                warn "Neither SDDM nor Mrrp is installed. $other stays your login screen, without a Penumbra theme."
+            else
+                warn 'Neither SDDM nor Mrrp is installed, so the computer starts without a graphical login screen.'
+            fi
+            warn "Install one of them and run ./install.sh again: the sddm package, or Mrrp from $MRRP_PAGE"
+            ;;
+    esac
+}
+
+# The common system/ files, then the distribution's, which can replace them. Those of a login screen
+# that is not installed are left out.
 install_system_files() {
-    local source rel from
+    local source rel from found is_new_theme=0
+    found=" $(login_screens | tr '\n' ' ')"
+    [[ -e $MRRP_THEME/theme.slint ]] || is_new_theme=1
     for from in "$ROOT/system" "$DISTRO_DIR/system"; do
         [[ -d $from ]] || continue
         while IFS= read -r -d '' source; do
             rel=${source#"$from/"}
+            case $rel in
+                etc/sddm.conf.d/*|usr/share/sddm/*) [[ $found == *' sddm '* ]] || continue ;;
+                etc/mrrp/*) [[ $found == *' mrrp '* ]] || continue ;;
+            esac
             SYSTEM_FILES=1 install_file "$source" "/$rel"
         done < <(find "$from" -type f -print0)
     done
-    configure_vm_greeter
+    if [[ $found == *' sddm '* ]]; then configure_vm_greeter; fi
+    if [[ $found == *' mrrp '* ]]; then use_mrrp_theme "$is_new_theme"; fi
     (( ! PLAN )) || return 0
     # The battery charge limit rule (Settings → Battery care) applies without a reboot.
     if [[ ${OFFLINE:-0} != 1 ]] && command -v udevadm >/dev/null; then
@@ -461,8 +530,30 @@ install_system_files() {
     fi
 }
 
-# In a virtual machine the login screen renders in software at scale 1; elsewhere it uses the GPU
-# and the screen's own scale.
+# use_mrrp_theme IS_NEW: choose Penumbra's theme in Mrrp's configuration when it has just been added.
+# Later runs update its files and leave the choice to you.
+use_mrrp_theme() {
+    local conf=/etc/mrrp/mrrp.toml current
+    command -v mrrp >/dev/null || { warn "Mrrp's command is missing, so its theme stays as it is."; return 0; }
+    # The one in use has a star in front.
+    current=$(mrrp theme list 2>/dev/null | sed -n 's/^\* *\([^ ]*\).*/\1/p') || true
+    [[ $current != penumbra ]] || return 0
+    if [[ $1 != 1 ]]; then
+        echo "Mrrp keeps its theme${current:+, $current}. For Penumbra's: sudo mrrp theme apply penumbra"
+        return 0
+    fi
+    if (( PLAN )); then plan_file "$([[ -e $conf ]] && echo Edit || echo Create)" "$conf"; return; fi
+    backup_file "$conf" "${conf#/}"
+    # It tries the theme first, and changes nothing but the line with its name.
+    if mrrp theme apply penumbra; then
+        completed Edit "$conf"
+    else
+        warn 'Mrrp did not take the theme; see above. Try it again with: sudo mrrp theme apply penumbra'
+    fi
+}
+
+# In a virtual machine SDDM renders in software at scale 1; elsewhere it uses the GPU and the
+# screen's own scale. Mrrp draws on the CPU everywhere.
 configure_vm_greeter() {
     local conf=/etc/sddm.conf.d/91-penumbra-vm.conf
     if is_vm; then
@@ -497,6 +588,15 @@ set_login_keyboard() {
         printf 'Section "InputClass"\n    Identifier "system-keyboard"\n    MatchIsKeyboard "on"\n    Option "XkbLayout" "%s"\n    Option "XkbVariant" "%s"\n    Option "XkbOptions" "%s"\nEndSection\n' \
             "$layout" "$variant" "$options" > "$WORK_DIR/keyboard.conf"
         SYSTEM_FILES=1 install_file "$WORK_DIR/keyboard.conf" "$path"
+        # Mrrp reads the layout where localectl keeps it, beside the text console's.
+        path=/etc/vconsole.conf
+        {
+            if [[ -f $path ]]; then sed '/^XKB\(LAYOUT\|VARIANT\|OPTIONS\)=/d' "$path"; fi
+            printf 'XKBLAYOUT=%s\n' "$layout"
+            [[ -z $variant ]] || printf 'XKBVARIANT=%s\n' "$variant"
+            [[ -z $options ]] || printf 'XKBOPTIONS=%s\n' "$options"
+        } > "$WORK_DIR/vconsole.conf"
+        SYSTEM_FILES=1 install_file "$WORK_DIR/vconsole.conf" "$path"
         return 0
     fi
     if [[ $(localectl_field 'X11 Layout') == "$layout" && $(localectl_field 'X11 Variant') == "$variant" ]]; then
@@ -513,22 +613,24 @@ set_login_keyboard() {
     fi
 }
 
-# The keyring unlocks with your password when you sign in through SDDM. Arch's SDDM PAM file
-# already lists gnome-keyring (as optional, skipped while it isn't installed); other, older or
+# The keyring unlocks with your password when you sign in. Mrrp's PAM file and Arch's for SDDM
+# already list gnome-keyring (as optional, skipped while it isn't installed); other, older or
 # edited files get the two lines added.
 enable_keyring_unlock() {
-    local pam=/etc/pam.d/sddm
-    [[ -f $pam ]] || return 0
-    grep -Eq '^-?auth[[:space:]].*pam_gnome_keyring\.so' "$pam" \
-        && grep -Eq '^-?session[[:space:]].*pam_gnome_keyring\.so' "$pam" && return 0
-    if (( PLAN )); then plan_file Edit "$pam"; return; fi
-    backup_file "$pam" "${pam#/}"
-    grep -Eq '^-?auth[[:space:]].*pam_gnome_keyring\.so' "$pam" \
-        || printf '%s\n' '-auth       optional    pam_gnome_keyring.so' >> "$pam"
-    grep -Eq '^-?session[[:space:]].*pam_gnome_keyring\.so' "$pam" \
-        || printf '%s\n' '-session    optional    pam_gnome_keyring.so    auto_start' >> "$pam"
-    completed Edit "$pam"
-    echo "Added gnome-keyring to $pam, so the keyring unlocks when you sign in."
+    local pam
+    for pam in /etc/pam.d/sddm /etc/pam.d/mrrp; do
+        [[ -f $pam ]] || continue
+        grep -Eq '^-?auth[[:space:]].*pam_gnome_keyring\.so' "$pam" \
+            && grep -Eq '^-?session[[:space:]].*pam_gnome_keyring\.so' "$pam" && continue
+        if (( PLAN )); then plan_file Edit "$pam"; continue; fi
+        backup_file "$pam" "${pam#/}"
+        grep -Eq '^-?auth[[:space:]].*pam_gnome_keyring\.so' "$pam" \
+            || printf '%s\n' '-auth       optional    pam_gnome_keyring.so' >> "$pam"
+        grep -Eq '^-?session[[:space:]].*pam_gnome_keyring\.so' "$pam" \
+            || printf '%s\n' '-session    optional    pam_gnome_keyring.so    auto_start' >> "$pam"
+        completed Edit "$pam"
+        echo "Added gnome-keyring to $pam, so the keyring unlocks when you sign in."
+    done
 }
 
 # Administrator prompts can take a fingerprint once fprintd is installed, if you say so (a
@@ -557,7 +659,7 @@ enable_fingerprint_polkit() {
 enable_services() {
     local unit units=() start=(--now)
     [[ ${OFFLINE:-0} == 1 ]] && start=()
-    for unit in "${SERVICES[@]}" sddm; do
+    for unit in "${SERVICES[@]}" sddm mrrp; do
         systemctl is-enabled "$unit" > "$BACKUP/$unit.enabled" 2>&1 || true
     done
     # Only units that are installed: --skip-packages may have left one out.
@@ -570,8 +672,30 @@ enable_services() {
         fi
     done
     (( ${#units[@]} == 0 )) || systemctl enable "${start[@]}" "${units[@]}"
-    # Not started now: that would end the current session.
-    systemctl enable sddm
+    enable_login_screen
+}
+
+# Start the login screen with the computer, unless one already does. Not now: that would end the
+# current session.
+enable_login_screen() {
+    local found current name
+    mapfile -t found < <(login_screens)
+    (( ${#found[@]} )) || return 0
+    current=$(enabled_login_screen)
+    # With both installed and neither enabled, the one that has been around for longer.
+    name=${found[0]}
+    if [[ -z $current ]]; then
+        # --force replaces the link a removed display manager may have left.
+        systemctl enable --force "$name"
+        if (( ${#found[@]} > 1 )); then
+            echo 'SDDM is the login screen. For Mrrp: sudo systemctl disable sddm && sudo systemctl enable mrrp'
+        fi
+    elif [[ " ${found[*]} " == *" $current "* ]]; then
+        echo "The login screen stays $(screen_name "$current")."
+    else
+        warn "$current stays the login screen, without a Penumbra theme."
+        warn "To use $(screen_name "$name") instead: sudo systemctl disable $current && sudo systemctl enable $name"
+    fi
 }
 
 # The unversioned installer used this same preferences layout. Adopt its existing
@@ -592,6 +716,7 @@ run_system_part() {
     local user=${TARGET_USER:-${SUDO_USER:-}}
     if (( PLAN )); then
         echo "System phase: packages, login settings, services and optional boot themes"
+        check_login_screen
         install_system_files
         set_login_keyboard
         [[ -z $user ]] || set_login_shell "$user"
@@ -603,6 +728,9 @@ run_system_part() {
     [[ -n $user && $user != root ]] || die 'Name the desktop user with --user NAME.'
     BACKUP=/var/lib/penumbra/backups/$STAMP
     mkdir -p "$BACKUP"
+
+    step 'Looking for a login screen'
+    check_login_screen
 
     step 'Installing packages'
     install_packages
@@ -1104,6 +1232,8 @@ run_user_part() {
     completed Finish session
     printf '\nPenumbra installed. User backup: %s\n' "$BACKUP"
     echo 'Log out when convenient to apply every environment setting.'
+    # Once more, as the first time was many lines ago.
+    if [[ ${PART:-} == all && -z $(login_screens) ]]; then check_login_screen; fi
 }
 
 # ─── Uninstall ───────────────────────────────────────────────────────────────
@@ -1224,7 +1354,7 @@ uninstall_user() {
 
 uninstall_system() {
     [[ $EUID == 0 ]] || die 'The system part needs root: sudo ./install.sh --uninstall --system-only'
-    local user=${TARGET_USER:-${SUDO_USER:-}} dir=/var/lib/penumbra/backups file shell layout variant
+    local user=${TARGET_USER:-${SUDO_USER:-}} dir=/var/lib/penumbra/backups file shell layout variant current
     [[ -n $(backup_runs "$dir") ]] || { echo "No Penumbra system backups in $dir; nothing to undo."; return 0; }
     BACKUP=$dir/uninstall-$STAMP
     mkdir -p "$BACKUP"
@@ -1242,9 +1372,13 @@ uninstall_system() {
                 "$(sed -n 's/^ *X11 Options: //p' "$file")" && echo "Login screen keyboard layout is $layout again."
         fi
     fi
-    if file=$(oldest_backup "$dir" sddm.enabled) && [[ $(<"$file") != enabled ]]; then
-        warn 'SDDM was not enabled before Penumbra. It stays enabled so you can still sign in; enable your'
-        warn 'previous display manager, then run: sudo systemctl disable sddm'
+    # Mrrp takes a theme folder in /etc even when it is empty, over its own theme of that name.
+    find "$MRRP_THEME" -depth -type d -empty -delete 2>/dev/null || true
+    current=$(enabled_login_screen)
+    if [[ $current == sddm || $current == mrrp ]] && file=$(oldest_backup "$dir" "$current.enabled") \
+        && [[ $(<"$file") != enabled ]]; then
+        warn "$(screen_name "$current") was not enabled before Penumbra. It stays enabled so you can still sign in; enable your"
+        warn "previous display manager after: sudo systemctl disable $current"
     fi
     if file=$(oldest_backup "$dir" removed-packages.txt); then
         echo "Penumbra removed these packages; reinstall them if you want them back: $(cut -d' ' -f1 "$file" | tr '\n' ' ')"
@@ -1276,7 +1410,8 @@ OFFLINE=0
 case ${PENUMBRA_REMOVE_LEGACY:-ask} in 1) REMOVE_LEGACY=yes ;; 0) REMOVE_LEGACY=no ;; *) REMOVE_LEGACY=ask ;; esac
 TARGET_USER=''
 DISTRO=''
-# Started and enabled by the system part, besides SDDM; a distribution's distro.sh may change them.
+# Started and enabled by the system part, besides the login screen; a distribution's distro.sh may
+# change them.
 SERVICES=(bluetooth NetworkManager)
 
 while (( $# )); do

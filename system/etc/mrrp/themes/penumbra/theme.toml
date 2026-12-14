@@ -1,0 +1,23 @@
+# Penumbra's login screen for Mrrp: the desktop's eclipse, over a lake between two peaks.
+# The pictures are drawn by tools/build-mrrp-theme.py.
+
+[theme]
+name = "Penumbra"
+api = 1
+slint = "1.19"
+entry = "theme.slint"
+renderer = "cpu"
+
+[defaults]
+wallpaper = "wallpaper.png"
+corona = "corona.png"
+limb = "limb.png"
+
+[images]
+# These three line up, so they have to be cut to the monitor in the same way.
+wallpaper = { fit = "cover" }
+corona = { fit = "cover" }
+limb = { fit = "cover" }
+# What the glass shows: the CPU renderer cannot blur what is behind an element.
+frost = { from = "wallpaper", fit = "cover", blur = 36 }
+avatar = { size = 48 }
