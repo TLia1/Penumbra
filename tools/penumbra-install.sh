@@ -8,14 +8,17 @@ PENUMBRA_URL=https://github.com/TLia1/Panumbra.git
 PAWTH_URL=https://github.com/TLia1/Pawth.git
 CATNIP_URL=https://github.com/TLia1/Catnip.git
 MRRP_URL=https://github.com/TLia1/mrrp.git
+MLEM_URL=https://github.com/TLia1/mlem.git
 # The releases installed by default. Standalone ArchISO copies carry these pins with them.
-RELEASE_TAG=v1.0.0
+RELEASE_TAG=v1.1.0
 PAWTH_RELEASE_TAG=v1.0.0
-CATNIP_RELEASE_TAG=v1.0.0
-# Mrrp has no release yet, so its newest commit. Put the tag here once there is one.
-MRRP_DEFAULT_REF=main
-# Penumbra's theme for Mrrp, which older revisions lack.
+# Catnip and Mrrp 1.1.0 hand the screen over from and to Mlem.
+CATNIP_RELEASE_TAG=v1.1.0
+MRRP_RELEASE_TAG=v1.1.0
+MLEM_RELEASE_TAG=v1.0.0
+# Penumbra's themes for Mrrp and Mlem, which older revisions lack.
 MRRP_THEME=system/etc/mrrp/themes/penumbra/theme.slint
+MLEM_THEME=boot/mlem/theme.toml
 TARGET=/mnt/penumbra
 TUI_NAME=penumbra-install-tui.py
 # Where an ArchISO profile installs the interface, when it is not beside this script.
@@ -34,15 +37,16 @@ PHASE=preflight
 CATNIP_COMMIT=''
 PAWTH_COMMIT=''
 MRRP_COMMIT=''
+MLEM_COMMIT=''
 # Set by detect_graphics.
 GPU_INTEL=0 GPU_AMD=0 GPU_NVIDIA=0 GPU_EARLY_MODULES=''
 
 # The settings penumbra-install-tui.py writes, one KEY=VALUE per line. The interface starts from
 # these defaults; validate_settings checks every value it returns. The source refs default in main.
-USER_SETTINGS=(DISK ROOT_FS SNAPSHOTS SWAP_MODE SWAP_GIB KERNEL BOOTLOADER GPU_NVIDIA_DRIVER
+USER_SETTINGS=(DISK ROOT_FS SNAPSHOTS SWAP_MODE SWAP_GIB KERNEL BOOTLOADER SPLASH GPU_NVIDIA_DRIVER
     GPU_VIDEO_ACCEL SOF_FIRMWARE PRINTING TIMEZONE LOCALE KEYMAP LAYOUT HOSTNAME DESKTOP_USER
     SUDO_USER_ENABLED LOGIN_SHELL GREETER FILE_MANAGER EDITOR_CONFIG EXTRA_PACKAGES
-    PENUMBRA_REF PAWTH_REF CATNIP_REF MRRP_REF)
+    PENUMBRA_REF PAWTH_REF CATNIP_REF MRRP_REF MLEM_REF)
 DISK=''
 ROOT_FS=ext4
 SNAPSHOTS=no
@@ -50,6 +54,8 @@ SWAP_MODE=partition
 SWAP_GIB=8
 KERNEL=linux
 BOOTLOADER=refind
+# The boot splash: plymouth, mlem (built from source) or none.
+SPLASH=plymouth
 GPU_NVIDIA_DRIVER=none
 GPU_VIDEO_ACCEL=yes
 SOF_FIRMWARE=yes
@@ -68,8 +74,8 @@ EDITOR_CONFIG=yes
 EXTRA_PACKAGES=''
 # What the chroot stage reads. No passwords: passwd asks for them there.
 TARGET_SETTINGS=(TIMEZONE LOCALE KEYMAP LAYOUT HOSTNAME DESKTOP_USER SUDO_USER_ENABLED LOGIN_SHELL
-    GREETER FILE_MANAGER EDITOR_CONFIG EXTRA_PACKAGES ROOT_FS SNAPSHOTS SWAP_MODE KERNEL BOOTLOADER
-    PENUMBRA_REF PENUMBRA_COMMIT PAWTH_COMMIT CATNIP_COMMIT MRRP_COMMIT GPU_INTEL GPU_AMD GPU_NVIDIA
+    GREETER FILE_MANAGER EDITOR_CONFIG EXTRA_PACKAGES ROOT_FS SNAPSHOTS SWAP_MODE KERNEL BOOTLOADER SPLASH
+    PENUMBRA_REF PENUMBRA_COMMIT PAWTH_COMMIT CATNIP_COMMIT MRRP_COMMIT MLEM_COMMIT GPU_INTEL GPU_AMD GPU_NVIDIA
     GPU_NVIDIA_DRIVER GPU_EARLY_MODULES GPU_VIDEO_ACCEL SOF_FIRMWARE PRINTING)
 
 say() { printf '\n==> %s\n' "$*"; }
@@ -84,16 +90,18 @@ usage() {
     cat <<EOF
 Usage: penumbra-install [--penumbra-ref BRANCH_OR_TAG] [--pawth-ref BRANCH_TAG_OR_COMMIT]
                         [--catnip-ref BRANCH_OR_TAG] [--mrrp-ref BRANCH_OR_TAG]
+                        [--mlem-ref BRANCH_OR_TAG]
 
 Interactive x86_64 UEFI installation from ArchISO. Erases a whole disk and creates:
   1 GiB FAT32 EFI /boot, an optional swap partition, remaining space ext4 or btrfs /.
 A full-screen interface (penumbra-install-tui.py, beside this script or in
 /usr/local/lib/penumbra) asks for the network, disk, filesystem, snapshots, swap,
-kernel, boot loader (rEFInd, GRUB, Limine, or Catnip built from source), graphics
-drivers, hardware support, locale, keyboard, hostname, user, login screen (SDDM, or
-Mrrp built from source), file manager (Pawth or Dolphin), additional packages and
-the Penumbra, Pawth, Catnip and Mrrp revisions: by default Penumbra $RELEASE_TAG,
-Pawth $PAWTH_RELEASE_TAG, Catnip $CATNIP_RELEASE_TAG and Mrrp $MRRP_DEFAULT_REF.
+kernel, boot loader (rEFInd, GRUB, Limine, or Catnip built from source), boot
+splash (Plymouth, Mlem built from source, or none), graphics drivers, hardware
+support, locale, keyboard, hostname, user, login screen (SDDM, or Mrrp built from
+source), file manager (Pawth or Dolphin), additional packages and the Penumbra,
+Pawth, Catnip, Mrrp and Mlem revisions: by default Penumbra $RELEASE_TAG, Pawth
+$PAWTH_RELEASE_TAG, Catnip $CATNIP_RELEASE_TAG, Mrrp $MRRP_RELEASE_TAG and Mlem $MLEM_RELEASE_TAG.
 The --*-ref options preselect another revision there.
 
 Sources are downloaded and checked, and every package name is looked up in the
@@ -182,9 +190,11 @@ run_tui() {
     python3 -c 'import curses' 2>/dev/null || die 'Python curses is missing from this ISO.'
     python3 "$tui" --installer "$SELF" --output "$WORK/settings" \
         --release-tag "$RELEASE_TAG" --pawth-tag "$PAWTH_RELEASE_TAG" --catnip-tag "$CATNIP_RELEASE_TAG" \
-        --mrrp-default "$MRRP_DEFAULT_REF" \
+        --mrrp-tag "$MRRP_RELEASE_TAG" --mlem-tag "$MLEM_RELEASE_TAG" \
         --penumbra-url "$PENUMBRA_URL" --pawth-url "$PAWTH_URL" --catnip-url "$CATNIP_URL" --mrrp-url "$MRRP_URL" \
+        --mlem-url "$MLEM_URL" \
         --penumbra-ref "$PENUMBRA_REF" --pawth-ref "$PAWTH_REF" --catnip-ref "$CATNIP_REF" --mrrp-ref "$MRRP_REF" \
+        --mlem-ref "$MLEM_REF" \
         --gpu "intel=$GPU_INTEL,amd=$GPU_AMD,nvidia=$GPU_NVIDIA" || status=$?
     case $status in
         0) ;;
@@ -264,6 +274,7 @@ validate_settings() {
     check_disk_size
     one_of "$KERNEL" linux linux-lts linux-zen || die "Invalid kernel: $KERNEL"
     one_of "$BOOTLOADER" refind grub limine catnip || die "Invalid boot loader: $BOOTLOADER"
+    one_of "$SPLASH" plymouth mlem none || die "Invalid boot splash: $SPLASH"
     one_of "$GPU_NVIDIA_DRIVER" open nouveau none || die "Invalid NVIDIA driver: $GPU_NVIDIA_DRIVER"
     graphics_packages  # Stops when the NVIDIA choice does not match the detected hardware.
     for yes_no in GPU_VIDEO_ACCEL SOF_FIRMWARE PRINTING SUDO_USER_ENABLED EDITOR_CONFIG; do
@@ -292,6 +303,7 @@ validate_settings() {
     valid_ref "$PAWTH_REF" yes || die "Invalid Pawth branch, tag or commit: $PAWTH_REF"
     valid_ref "$CATNIP_REF" || die "Catnip needs a branch or tag, not: $CATNIP_REF"
     valid_ref "$MRRP_REF" || die "Mrrp needs a branch or tag, not: $MRRP_REF"
+    valid_ref "$MLEM_REF" || die "Mlem needs a branch or tag, not: $MLEM_REF"
     if [[ $ROOT_FS == btrfs ]]; then require_tools mkfs.btrfs btrfs; fi
 }
 
@@ -306,12 +318,14 @@ require_tools() {
 
 base_packages() {
     BASE_PACKAGES=(base base-devel "$KERNEL" linux-firmware mkinitcpio intel-ucode amd-ucode
-        networkmanager sudo git curl nano man-db man-pages efibootmgr plymouth dosfstools
+        networkmanager sudo git curl nano man-db man-pages efibootmgr dosfstools
         e2fsprogs python dbus pciutils)
     # Catnip is built from source in the chroot; the others come from the repositories.
     case $BOOTLOADER in
         refind|grub|limine) BASE_PACKAGES+=("$BOOTLOADER") ;;
     esac
+    # So is Mlem, whose package takes Plymouth's place and conflicts with it.
+    if [[ $SPLASH == plymouth ]]; then BASE_PACKAGES+=(plymouth); fi
     if [[ $ROOT_FS == btrfs ]]; then BASE_PACKAGES+=(btrfs-progs); fi
     if [[ $SWAP_MODE == zram ]]; then BASE_PACKAGES+=(zram-generator); fi
     if [[ $SOF_FIRMWARE == yes ]]; then BASE_PACKAGES+=(sof-firmware); fi
@@ -338,8 +352,8 @@ planned_packages() {
     if needs_rustup; then PLANNED_PACKAGES+=(rustup); fi
 }
 
-# Both pin their compiler in rust-toolchain.toml, which only rustup's cargo follows.
-needs_rustup() { [[ $BOOTLOADER == catnip || $GREETER == mrrp ]]; }
+# They pin their compiler in rust-toolchain.toml, which only rustup's cargo follows.
+needs_rustup() { [[ $BOOTLOADER == catnip || $GREETER == mrrp || $SPLASH == mlem ]]; }
 
 # Look the names up in fresh copies of the core, extra and multilib databases, kept apart from
 # the ISO's own. Prints the names that are missing.
@@ -478,17 +492,18 @@ greeter_label() {
     esac
 }
 
-# Whether a published Penumbra revision has the Mrrp theme, without downloading its files. The
-# interface asks this before the review; fetch_sources looks again in the checkout.
-check_mrrp_theme() {
+# check_penumbra_file REF PATH WHY: whether a published Penumbra revision has a file, without
+# downloading its files. The interface asks this before the review; fetch_sources looks again in
+# the checkout.
+check_penumbra_file() {
     local ref=$1 dir found=''
     valid_ref "$ref" || die "Penumbra needs a branch or tag, not: $ref"
     dir=$(mktemp -d /tmp/penumbra-theme.XXXXXXXX)
     if GIT_TERMINAL_PROMPT=0 git clone --quiet --depth 1 --filter=blob:none --no-checkout \
         --branch "$ref" -- "$PENUMBRA_URL" "$dir/Penumbra" 2> "$dir/errors"; then
-        found=$(git -C "$dir/Penumbra" ls-tree --name-only HEAD -- "$MRRP_THEME")
+        found=$(git -C "$dir/Penumbra" ls-tree --name-only HEAD -- "$2")
         rm -rf -- "$dir"
-        [[ -n $found ]] || die "$(no_mrrp_theme "$ref")"
+        [[ -n $found ]] || die "$3"
         return 0
     fi
     found=$(tail -n 1 "$dir/errors")
@@ -496,8 +511,32 @@ check_mrrp_theme() {
     die "Could not look into Penumbra $ref: $found"
 }
 
+check_mrrp_theme() { check_penumbra_file "$1" "$MRRP_THEME" "$(no_mrrp_theme "$1")"; }
+check_mlem_theme() { check_penumbra_file "$1" "$MLEM_THEME" "$(no_mlem_theme "$1")"; }
+
 no_mrrp_theme() {
     printf 'Penumbra %s has no theme for Mrrp. Choose a newer Penumbra revision, or SDDM.' "$1"
+}
+
+no_mlem_theme() {
+    printf 'Penumbra %s has no theme for Mlem. Choose a newer Penumbra revision, or Plymouth.' "$1"
+}
+
+# ─── Boot splash ─────────────────────────────────────────────────────────────
+
+splash_label() {
+    case $SPLASH in
+        plymouth) printf 'Plymouth' ;;
+        mlem) printf 'Mlem' ;;
+        none) printf 'none' ;;
+        *) die "Invalid boot splash: $SPLASH" ;;
+    esac
+}
+
+# What the kernel is told in the main boot entry. Only Plymouth reads splash; quiet keeps the
+# kernel's messages off the screen, so Mlem takes Catnip's picture over as it is.
+splash_args() {
+    if [[ ${SPLASH:-plymouth} == plymouth ]]; then printf 'quiet splash'; else printf 'quiet'; fi
 }
 
 # ─── Boot loaders ────────────────────────────────────────────────────────────
@@ -541,7 +580,7 @@ menuentry "Arch Linux - Penumbra" {
     icon $efi_dir/themes/penumbra/icons/os_arch.png
     loader /vmlinuz-$kernel
     initrd /initramfs-$kernel.img
-    options "$args quiet splash"
+    options "$args $(splash_args)"
 }
 menuentry "Arch Linux - console recovery" {
     icon $efi_dir/themes/penumbra/icons/os_arch.png
@@ -553,8 +592,10 @@ EOF
 }
 
 catnip_config() {
-    local root_uuid=$1 kernel=${KERNEL:-linux} args
+    local root_uuid=$1 kernel=${KERNEL:-linux} args handoff=''
     args=$(root_args "$root_uuid")
+    # Catnip leaves the theme's planet on the screen, and Mlem goes on from it.
+    if [[ ${SPLASH:-plymouth} == mlem ]]; then handoff=$'\nhandoff = "image"'; fi
     # Kernels live on the FAT32 ESP, which Catnip reads directly; microcode is in the initramfs.
     cat <<EOF
 # Written by the Penumbra Arch installer.
@@ -566,7 +607,7 @@ timeout = 5
 default = "arch"
 
 [display]
-theme = "penumbra"
+theme = "penumbra"$handoff
 
 [discovery]
 # Catnip's own fallback copy, EFI/BOOT/BOOTX64.EFI.
@@ -578,7 +619,7 @@ title = "Arch Linux - Penumbra"
 icon = "arch"
 kernel = "/vmlinuz-$kernel"
 initrd = ["/initramfs-$kernel.img"]
-options = "$args quiet splash"
+options = "$args $(splash_args)"
 
 [[entry]]
 id = "arch-console"
@@ -619,7 +660,7 @@ timeout: 5
 /Arch Linux - Penumbra
     protocol: linux
     path: boot():/vmlinuz-$kernel
-    cmdline: $args quiet splash
+    cmdline: $args $(splash_args)
     module_path: boot():/initramfs-$kernel.img
 
 /Arch Linux - console recovery
@@ -649,11 +690,11 @@ EOF
 
 # Installer defaults, then the same managed theme block tools/install-boot.py writes.
 grub_defaults() {
-    cat <<'EOF'
+    cat <<EOF
 
 # Written by the Penumbra Arch installer. The CPU microcode is in the initramfs.
 GRUB_TIMEOUT=5
-GRUB_CMDLINE_LINUX_DEFAULT="loglevel=3 quiet splash"
+GRUB_CMDLINE_LINUX_DEFAULT="loglevel=3 $(splash_args)"
 GRUB_GFXMODE=auto
 GRUB_EARLY_INITRD_LINUX_STOCK=''
 
@@ -721,16 +762,19 @@ fetch_sources() {
     if [[ $FILE_MANAGER == pawth ]]; then fetch_pawth; fi
     if [[ $BOOTLOADER == catnip ]]; then fetch_catnip; fi
     if [[ $GREETER == mrrp ]]; then fetch_mrrp; fi
+    if [[ $SPLASH == mlem ]]; then fetch_mlem; fi
     say "Penumbra commit: $PENUMBRA_COMMIT"
     if [[ $FILE_MANAGER == pawth ]]; then say "Pawth commit: $PAWTH_COMMIT"; fi
     if [[ $BOOTLOADER == catnip ]]; then say "Catnip commit: $CATNIP_COMMIT"; fi
     if [[ $GREETER == mrrp ]]; then say "Mrrp commit: $MRRP_COMMIT"; fi
+    if [[ $SPLASH == mlem ]]; then say "Mlem commit: $MLEM_COMMIT"; fi
     echo 'The GitHub installer and PKGBUILDs execute code during installation.'
     if ask 'Review the build recipes and Penumbra installer?'; then
         local review=("$WORK/Penumbra/install.sh")
         if [[ $FILE_MANAGER == pawth ]]; then review=("$WORK/pawth-build/PKGBUILD" "${review[@]}"); fi
         if [[ $BOOTLOADER == catnip ]]; then review+=("$WORK/catnip-build/PKGBUILD"); fi
         if [[ $GREETER == mrrp ]]; then review+=("$WORK/mrrp-build/PKGBUILD"); fi
+        if [[ $SPLASH == mlem ]]; then review+=("$WORK/mlem-build/PKGBUILD"); fi
         less "${review[@]}"
     fi
 }
@@ -781,6 +825,17 @@ fetch_mrrp() {
     cp "$build/mrrp.git/packaging/PKGBUILD" "$build/mrrp.git/packaging/mrrp.install" "$build/"
 }
 
+fetch_mlem() {
+    local build=$WORK/mlem-build
+    [[ -f $WORK/Penumbra/$MLEM_THEME ]] || die "$(no_mlem_theme "$PENUMBRA_REF") No disk has been erased."
+    # A full clone: makepkg mirrors it, and its pkgver counts the commits.
+    git clone --branch "$MLEM_REF" -- "$MLEM_URL" "$build/mlem.git"
+    MLEM_COMMIT=$(git -C "$build/mlem.git" rev-parse HEAD)
+    [[ -f $build/mlem.git/packaging/PKGBUILD && -f $build/mlem.git/packaging/mlem.install && -f $build/mlem.git/rust-toolchain.toml ]] \
+        || die 'The selected Mlem revision lacks its Arch package recipe. No disk has been erased.'
+    cp "$build/mlem.git/packaging/PKGBUILD" "$build/mlem.git/packaging/mlem.install" "$build/"
+}
+
 partition_layout() {
     printf 'label: gpt\nsize=1GiB, type=U, name="EFI System"\n'
     if [[ $SWAP_MODE == partition ]]; then printf 'size=%sGiB, type=S, name="Linux swap"\n' "$SWAP_GIB"; fi
@@ -813,8 +868,8 @@ partition_disk() {
     printf 'ERASE %s -> GPT: %s\n' "$DISK" "$(layout_label)"
     printf 'Host: %s | User: %s | Sudo: %s | Shell: %s | Locale: %s | Zone: %s\n' \
         "$HOSTNAME" "$DESKTOP_USER" "$SUDO_USER_ENABLED" "$LOGIN_SHELL" "$LOCALE" "$TIMEZONE"
-    printf 'Kernel: %s | Boot: %s | Graphics: %s | Login: %s | Files: %s | Snapshots: %s\n' \
-        "$KERNEL" "$(bootloader_label)" "$(graphics_label)" "$(greeter_label)" "$FILE_MANAGER" "$SNAPSHOTS"
+    printf 'Kernel: %s | Boot: %s | Splash: %s | Graphics: %s | Login: %s | Files: %s | Snapshots: %s\n' \
+        "$KERNEL" "$(bootloader_label)" "$(splash_label)" "$(graphics_label)" "$(greeter_label)" "$FILE_MANAGER" "$SNAPSHOTS"
     if [[ -n $EXTRA_PACKAGES ]]; then printf 'Additional packages: %s\n' "$EXTRA_PACKAGES"; fi
     local confirmation
     read -r -p "Type ERASE $DISK exactly to continue: " confirmation
@@ -885,6 +940,7 @@ install_base() {
     if [[ $FILE_MANAGER == pawth ]]; then cp -a "$WORK/pawth-build" "$TARGET/root/penumbra-install/"; fi
     if [[ $BOOTLOADER == catnip ]]; then cp -a "$WORK/catnip-build" "$TARGET/root/penumbra-install/"; fi
     if [[ $GREETER == mrrp ]]; then cp -a "$WORK/mrrp-build" "$TARGET/root/penumbra-install/"; fi
+    if [[ $SPLASH == mlem ]]; then cp -a "$WORK/mlem-build" "$TARGET/root/penumbra-install/"; fi
     # Configuration contains no passwords, and is shell-escaped before being sourced in chroot.
     local key
     for key in "${TARGET_SETTINGS[@]}"; do
@@ -967,6 +1023,7 @@ configure_target() {
     install_dolphin
     install_printing
     if [[ $BOOTLOADER == catnip ]]; then build_catnip "$home"; fi
+    if [[ $SPLASH == mlem ]]; then build_mlem "$home"; fi
     install_greeter "$home"
     install_penumbra "$repo" "$home"
     repo=/usr/share/penumbra-desktop
@@ -983,6 +1040,7 @@ configure_target() {
         if [[ $FILE_MANAGER == pawth ]]; then printf 'Pawth %s\n' "$PAWTH_COMMIT"; fi
         if [[ $BOOTLOADER == catnip ]]; then printf 'Catnip %s\n' "$CATNIP_COMMIT"; fi
         if [[ $GREETER == mrrp ]]; then printf 'Mrrp %s\n' "$MRRP_COMMIT"; fi
+        if [[ $SPLASH == mlem ]]; then printf 'Mlem %s\n' "$MLEM_COMMIT"; fi
     } > /root/penumbra-install/sources.txt
 }
 
@@ -997,7 +1055,7 @@ configure_zram() {
 
 prepare_rustup() {
     PHASE='installing rustup'
-    # Catnip and Mrrp pin their compiler with rustup (Catnip its UEFI targets too), which conflicts
+    # Catnip, Mrrp and Mlem pin their compiler with rustup (Catnip its UEFI targets too), which conflicts
     # with Arch's rust package; Pawth's cargo then comes from rustup's stable toolchain.
     pacman -S --needed --noconfirm rustup
     runuser -u "$DESKTOP_USER" -- rustup default stable
@@ -1082,6 +1140,27 @@ mrrp_recipe() {
     printf 'pkgname=(mrrp-git)\nsource=("mrrp::git+file://%s/mrrp.git#commit=%s")\n' "$1" "$MRRP_COMMIT"
 }
 
+# The boot splash in Plymouth's place, before the initramfs is made with its hook.
+build_mlem() {
+    local build=$1/.cache/mlem-build
+    PHASE='building Mlem'
+    mv /root/penumbra-install/mlem-build "$build"
+    mlem_recipe "$build" >> "$build/PKGBUILD"
+    chown -R "$DESKTOP_USER:$DESKTOP_USER" "$build"
+    makepkg_deps "$build" mlem
+    # Its tests are for Mlem's developers, and some want a virtual machine.
+    makepkg_install "$build" Mlem --nocheck
+    [[ -x /usr/lib/mlem/mlemd && -f /usr/lib/initcpio/install/mlem ]] && command -v mlem >/dev/null \
+        || die 'The built package did not install Mlem.'
+}
+
+# What goes at the end of Mlem's recipe: the commit fetched and shown before erasure, and without
+# the program that shows themes in a window.
+mlem_recipe() {
+    printf '\n# penumbra-install: build the commit fetched before disk erasure, and only the boot splash.\n'
+    printf 'pkgname=(mlem-git)\nsource=("mlem::git+file://%s/mlem.git#commit=%s")\n' "$1" "$MLEM_COMMIT"
+}
+
 install_dolphin() {
     [[ $FILE_MANAGER == dolphin ]] || return 0
     PHASE='installing Dolphin'
@@ -1140,7 +1219,13 @@ configure_desktop_user() {
 }
 
 mkinitcpio_hooks() {
-    local hooks='base systemd plymouth autodetect microcode modconf kms keyboard sd-vconsole block filesystems'
+    local splash=''
+    # Both splash hooks come right after systemd's; Mlem's needs it.
+    case ${SPLASH:-plymouth} in
+        plymouth) splash=' plymouth' ;;
+        mlem) splash=' mlem' ;;
+    esac
+    local hooks="base systemd$splash autodetect microcode modconf kms keyboard sd-vconsole block filesystems"
     # Catnip boots read-only snapper snapshots through its overlay, after filesystems.
     if [[ $BOOTLOADER == catnip && $SNAPSHOTS == yes ]]; then hooks+=' sd-catnip-overlay'; fi
     printf '%s fsck' "$hooks"
@@ -1148,9 +1233,9 @@ mkinitcpio_hooks() {
 
 configure_boot() {
     local repo=$1 kernel=$KERNEL
-    PHASE="configuring $(bootloader_label) and Plymouth"
+    PHASE="configuring $(bootloader_label) and the boot splash"
     [[ $(findmnt -nro FSTYPE -M /boot) == vfat ]] || die 'Mount the installation EFI partition at /boot first.'
-    [[ -d $repo/boot/$BOOTLOADER && -d $repo/boot/plymouth && -s /boot/vmlinuz-$kernel ]] \
+    [[ -d $repo/boot/$BOOTLOADER && -s /boot/vmlinuz-$kernel ]] \
         || die 'The desktop checkout or installed kernel is missing; boot repair cannot continue.'
     # Write a fresh known configuration: do not inherit the ISO's root= or archisodevice=.
     local root_uuid
@@ -1162,27 +1247,61 @@ BINARIES=()
 FILES=()
 HOOKS=($(mkinitcpio_hooks))
 EOF
-    copy_boot_tree "$repo/boot/plymouth" /usr/share/plymouth/themes/penumbra
-    if [[ -f /usr/share/plymouth/themes/spinner/keymap-render.png ]]; then
-        cp /usr/share/plymouth/themes/spinner/keymap-render.png /usr/share/plymouth/themes/penumbra/
-    fi
-    plymouth-set-default-theme penumbra
+    configure_splash "$repo"
+    # Catnip first: Mlem's hook puts Catnip's handoff picture into the images.
+    if [[ $BOOTLOADER == catnip ]]; then install_catnip "$repo" "$root_uuid"; fi
     mkinitcpio -P
     # All kernels/initramfs live on FAT32 /boot; no EFI filesystem driver is needed.
     case $BOOTLOADER in
         refind) install_refind "$repo" "$root_uuid" ;;
         grub) install_grub "$repo" "$root_uuid" ;;
         limine) install_limine "$repo" "$root_uuid" ;;
-        catnip) install_catnip "$repo" "$root_uuid" ;;
+        catnip) ;;
         *) die "Invalid boot loader: $BOOTLOADER" ;;
     esac
     [[ -s /boot/vmlinuz-$kernel && -s /boot/initramfs-$kernel.img ]] || die 'Kernel or initramfs missing.'
     lsinitcpio "/boot/initramfs-$kernel.img" > /root/penumbra-install/initramfs-contents.txt
-    grep -q 'penumbra.plymouth' /root/penumbra-install/initramfs-contents.txt || die 'Plymouth theme missing from initramfs.'
+    check_splash_initramfs /root/penumbra-install/initramfs-contents.txt
     if [[ ${GPU_NVIDIA_DRIVER:-none} == open ]]; then
         grep -Eq '/nvidia[-_]drm\.ko(\.|$)' /root/penumbra-install/initramfs-contents.txt \
             || die 'NVIDIA DRM module missing from initramfs.'
     fi
+}
+
+# The splash's theme, before the images are made.
+configure_splash() {
+    local repo=$1
+    case $SPLASH in
+        plymouth)
+            [[ -d $repo/boot/plymouth ]] || die 'The desktop package has no Plymouth theme.'
+            copy_boot_tree "$repo/boot/plymouth" /usr/share/plymouth/themes/penumbra
+            if [[ -f /usr/share/plymouth/themes/spinner/keymap-render.png ]]; then
+                cp /usr/share/plymouth/themes/spinner/keymap-render.png /usr/share/plymouth/themes/penumbra/
+            fi
+            plymouth-set-default-theme penumbra
+            ;;
+        mlem)
+            [[ -f $repo/$MLEM_THEME ]] || die 'The desktop package has no Mlem theme.'
+            copy_boot_tree "$repo/boot/mlem" /etc/mlem/themes/penumbra
+            # It checks that the theme compiles with this Mlem, then names it in /etc/mlem/mlem.toml.
+            # Mlem boots with its own theme otherwise, so go on.
+            mlem theme apply penumbra --no-initramfs \
+                || warn 'Mlem did not take the Penumbra theme and keeps its own; see above. Later: sudo mlem theme apply penumbra'
+            ;;
+    esac
+}
+
+# check_splash_initramfs LISTING: the splash made it into the image that lsinitcpio listed.
+check_splash_initramfs() {
+    case $SPLASH in
+        plymouth) grep -q 'penumbra.plymouth' "$1" || die 'Plymouth theme missing from initramfs.' ;;
+        mlem)
+            grep -q 'usr/lib/mlem/mlemd' "$1" || die 'Mlem is missing from the initramfs.'
+            # Without its bundle Mlem starts with its defaults, which still boots.
+            grep -q 'usr/lib/mlem/bundle' "$1" \
+                || warn "Mlem's settings and theme are missing from the initramfs; after the first boot: sudo mlem apply"
+            ;;
+    esac
 }
 
 install_refind() {
@@ -1190,8 +1309,8 @@ install_refind() {
     copy_to_esp /usr/share/refind/refind_x64.efi /boot/EFI/refind/refind_x64.efi
     copy_boot_tree "$repo/boot/refind" /boot/EFI/refind/themes/penumbra
     refind_config "$root_uuid" > /boot/EFI/refind/refind.conf
-    printf '"Boot with splash" "%s quiet splash initrd=\\initramfs-%s.img"\n' \
-        "$(root_args "$root_uuid")" "$KERNEL" > /boot/refind_linux.conf
+    printf '"Boot with splash" "%s %s initrd=\\initramfs-%s.img"\n' \
+        "$(root_args "$root_uuid")" "$(splash_args)" "$KERNEL" > /boot/refind_linux.conf
     # The fallback path works even when firmware rejects/forgets an NVRAM boot entry.
     copy_to_esp /boot/EFI/refind/refind_x64.efi /boot/EFI/BOOT/BOOTX64.EFI
     refind_config "$root_uuid" /EFI/BOOT > /boot/EFI/BOOT/refind.conf
@@ -1212,7 +1331,7 @@ install_grub() {
     chmod 755 /etc/grub.d/41_penumbra_console
     grub-mkconfig -o /boot/grub/grub.cfg
     grep -q 'themes/penumbra/theme.txt' /boot/grub/grub.cfg || die 'The generated GRUB menu does not use the theme.'
-    grep -q 'quiet splash' /boot/grub/grub.cfg || die 'The generated GRUB menu has no splash entry.'
+    grep -qF -- "$(splash_args)" /boot/grub/grub.cfg || die 'The generated GRUB menu lacks the boot splash arguments.'
 }
 
 install_limine() {
@@ -1293,7 +1412,8 @@ configure_snapshots() {
 }
 
 main() {
-    PENUMBRA_REF=$RELEASE_TAG PAWTH_REF=$PAWTH_RELEASE_TAG CATNIP_REF=$CATNIP_RELEASE_TAG MRRP_REF=$MRRP_DEFAULT_REF
+    PENUMBRA_REF=$RELEASE_TAG PAWTH_REF=$PAWTH_RELEASE_TAG CATNIP_REF=$CATNIP_RELEASE_TAG MRRP_REF=$MRRP_RELEASE_TAG
+    MLEM_REF=$MLEM_RELEASE_TAG
     SELF=$(readlink -f -- "${BASH_SOURCE[0]}")
     while (( $# )); do
         case $1 in
@@ -1302,11 +1422,13 @@ main() {
             --pawth-ref) PAWTH_REF=${2:?Missing branch/tag/commit}; shift ;;
             --catnip-ref) CATNIP_REF=${2:?Missing branch/tag}; shift ;;
             --mrrp-ref) MRRP_REF=${2:?Missing branch/tag}; shift ;;
+            --mlem-ref) MLEM_REF=${2:?Missing branch/tag}; shift ;;
             --inside-chroot) configure_target; return ;;
             # Read-only checks for the interface; the final ones run again below.
             --check-disk) DISK=$(readlink -f -- "${2:?Missing disk}"); validate_disk; return ;;
             --check-packages) shift; check_repo_packages "$@"; return ;;
             --check-mrrp-theme) check_mrrp_theme "${2:?Missing Penumbra branch/tag}"; return ;;
+            --check-mlem-theme) check_mlem_theme "${2:?Missing Penumbra branch/tag}"; return ;;
             *) die "Unknown option: $1" ;;
         esac
         shift

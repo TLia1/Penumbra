@@ -525,6 +525,11 @@ PanelWindow {
         height: implicitHeight
         radius: Theme.radiusLarge
         color: Theme.panel
+        // Lit from above, as the panels are.
+        gradient: Gradient {
+            GradientStop { position: 0; color: Theme.sheened(Theme.panel) }
+            GradientStop { position: Math.min(1, 140 / Math.max(1, card.height)); color: Theme.panel }
+        }
         border.color: Theme.lineStrong
         clip: true
         opacity: Ui.launcherOpen ? 1 : 0

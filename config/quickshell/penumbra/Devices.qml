@@ -67,10 +67,13 @@ Singleton {
     }
 
     readonly property var wifiDevice: Networking.devices.values.find(d => d.type === DeviceType.Wifi) ?? null
-    readonly property var wiredDevice: Networking.devices.values.find(d => d.type === DeviceType.Wired) ?? null
+    // A machine can have several ports (onboard plus a USB or dock adapter): the connected one, if any.
+    readonly property var wiredDevices: Networking.devices.values.filter(d => d.type === DeviceType.Wired)
+    readonly property var wiredDevice: wiredDevices.find(d => d.connected) ?? wiredDevices[0] ?? null
     readonly property var wifiNetwork: wifiDevice?.networks.values.find(n => n.connected) ?? null
     readonly property bool wired: wiredDevice?.connected ?? false
-    readonly property string networkName: wifiNetwork ? wifiNetwork.name : wired ? "Wired" : "Offline"
+    // Ethernet first: with both up, NetworkManager routes over the cable.
+    readonly property string networkName: wired ? "Wired" : wifiNetwork ? wifiNetwork.name : "Offline"
     // Signal strength as 0–1, whichever scale the backend reports.
     function strength(network) {
         return network.signalStrength > 1 ? network.signalStrength / 100 : network.signalStrength;
@@ -80,9 +83,11 @@ Singleton {
         return s > 0.75 ? "󰤨" : s > 0.5 ? "󰤥" : s > 0.25 ? "󰤢" : "󰤟";
     }
     readonly property string networkGlyph: {
+        if (wired)
+            return "󰈀";
         if (wifiNetwork)
             return signalGlyph(wifiNetwork);
-        return wired ? "󰈀" : Networking.wifiEnabled ? "󰤯" : "󰤭";
+        return Networking.wifiEnabled ? "󰤯" : "󰤭";
     }
 
     readonly property var adapter: Bluetooth.defaultAdapter

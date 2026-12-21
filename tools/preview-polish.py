@@ -110,7 +110,7 @@ ShellRoot {
 def stage(folder):
     widgets.stage(folder)
     shutil.copy2(widgets.SHELL / 'youtube.js', folder)
-    for name in ['ActionArea', 'Stepper', 'Capsule', 'Tile', 'SliderRow', 'CardLight', 'IslandSurface', 'WorkspaceStrip', 'MediaCover', 'MediaCapsule', 'MediaPopover', 'LauncherPreview']:
+    for name in ['ActionArea', 'Stepper', 'Capsule', 'Sheen', 'Tile', 'SliderRow', 'CardLight', 'IslandSurface', 'WorkspaceStrip', 'MediaCover', 'MediaCapsule', 'MediaPopover', 'LauncherPreview']:
         shutil.copy2(widgets.SHELL / (name + '.qml'), folder)
     (folder / 'Settings.qml').write_text('''pragma Singleton
 import Quickshell

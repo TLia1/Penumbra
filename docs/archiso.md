@@ -73,6 +73,7 @@ The terminal must be at least 64×18; the Linux console's 80×25 is enough.
 | | Swap | **Swap partition** (size in GiB, 8 by default), **zram** (compressed in RAM, half of it up to 8 GiB, through `zram-generator`) or **none** |
 | System | Kernel | **linux**, linux-lts or linux-zen. The NVIDIA DKMS driver gets that kernel's headers. |
 | | Boot loader | **rEFInd**, GRUB, Limine or Catnip (see [Boot setup](#boot-setup)) |
+| | Boot splash | **Plymouth**, [Mlem](https://github.com/TLia1/mlem) (built from source) or none (see [Boot splash](#boot-splash)) |
 | | Timezone, language (locale) | Searchable lists |
 | | Console keyboard | Searchable list. The keymap is loaded at once on the ISO console, and suggests the desktop layout until you choose one. |
 | | Hostname | `penumbra` by default |
@@ -88,7 +89,7 @@ The terminal must be at least 64×18; the Linux console's 80×25 is enough.
 | | Desktop keyboard | Searchable list of layouts, or several such as `us,fr` |
 | | Neovim setup | On by default (`penumbra-editor`) |
 | | Additional packages | See [Additional packages](#additional-packages) |
-| Sources | Penumbra, Pawth, Catnip, Mrrp | The default (a pinned release, or Mrrp's `main`), a branch or tag listed from GitHub, or one you type (see [Choose the revisions](#choose-the-revisions)) |
+| Sources | Penumbra, Pawth, Catnip, Mrrp, Mlem | The default (a pinned release), a branch or tag listed from GitHub, or one you type (see [Choose the revisions](#choose-the-revisions)) |
 
 Choosing **no sudo** never grants that user temporary sudo privileges; the root
 password administers the system instead.
@@ -105,9 +106,9 @@ Kernels and initramfs images live on the FAT32 `/boot`, so no boot loader needs 
 filesystem driver for the root partition.
 
 It installs the chosen kernel, firmware, CPU microcode, NetworkManager, detected
-GPU drivers, multilib, the boot loader, Plymouth, the file manager and Penumbra.
+GPU drivers, multilib, the boot loader, the boot splash, the file manager and Penumbra.
 The login screen and the network/audio services are enabled for the next boot.
-Programs built from source (Pawth, Catnip, Mrrp) build as the new user; root installs their
+Programs built from source (Pawth, Catnip, Mrrp, Mlem) build as the new user; root installs their
 dependencies and the resulting packages.
 
 Encryption, dual boot, BIOS boot, legacy proprietary NVIDIA drivers and
@@ -130,8 +131,10 @@ Two things to know before choosing Mrrp:
   `sudo pacman -S sddm`, `sudo systemctl disable mrrp` and
   `sudo systemctl enable sddm`, then `./install.sh --system-only` in `~/Penumbra`.
 - The Penumbra revision must contain the Mrrp theme
-  (`system/etc/mrrp/themes/penumbra`). Release `v1.0.0` doesn't. The interface
+  (`system/etc/mrrp/themes/penumbra`), which came with `v1.1.0`. The interface
   checks this before the review, and the installer again before erasing the disk.
+- The theme fades in from Mlem's last frame, which needs Mrrp `v1.1.0` or newer;
+  the interface refuses an older Mrrp release.
 
 ## Btrfs and snapshots
 
@@ -233,17 +236,18 @@ names that could not be installed are written to
 
 ## Choose the revisions
 
-By default the installer uses the `v1.0.0` releases of Penumbra, Pawth and
-Catnip: the tags `RELEASE_TAG` (matching `VERSION`), `PAWTH_RELEASE_TAG` and
-`CATNIP_RELEASE_TAG` in `tools/penumbra-install.sh`. Mrrp has no release yet, so
-its default is the newest commit of its `main` branch (`MRRP_DEFAULT_REF`). The
+By default the installer uses Penumbra `v1.1.0`, Pawth `v1.0.0`, Catnip `v1.1.0`,
+Mrrp `v1.1.0` and Mlem `v1.0.0`: the tags `RELEASE_TAG` (matching `VERSION`),
+`PAWTH_RELEASE_TAG`, `CATNIP_RELEASE_TAG`, `MRRP_RELEASE_TAG` and
+`MLEM_RELEASE_TAG` in `tools/penumbra-install.sh`. Catnip and Mrrp `v1.1.0` are
+the first to hand the screen over from and to Mlem. The
 **Sources** section of the interface can select, for each project, the default, a
 branch or tag listed from GitHub with `git ls-remote`, or one you type. Pawth also accepts a
 full commit hash. Revisions are checked like Git ref names before anything is
 fetched. The options below preselect a revision in the interface:
 
 ```bash
-penumbra-install --penumbra-ref YOUR_BRANCH_OR_TAG --pawth-ref REF --catnip-ref REF --mrrp-ref REF
+penumbra-install --penumbra-ref YOUR_BRANCH_OR_TAG --pawth-ref REF --catnip-ref REF --mrrp-ref REF --mlem-ref REF
 ```
 
 The default tags must be published before using a standalone ISO; to test a
@@ -271,13 +275,15 @@ recipe is offered for review with the others.
 Mrrp (when chosen) is cloned from **<https://github.com/TLia1/mrrp>** in the same
 way, and the target builds its `packaging/PKGBUILD` from that **same commit**. Two
 lines added at the end of the build copy limit it to `mrrp-git` and point `source`
-at the fetched clone.
+at the fetched clone. Mlem (when chosen) is cloned from
+**<https://github.com/TLia1/mlem>** and built the same way, limited to `mlem-git`
+(not `mlem-preview-git`).
 
 Source commits are recorded in `/root/penumbra-install/sources.txt` on the target.
 The Penumbra checkout remains at `~/Penumbra` for source upgrades. The initial
 Arch packages are in `~/.cache/penumbra-packages`, Pawth's build files in
-`~/.cache/pawth-build`, Catnip's in `~/.cache/catnip-build` and Mrrp's in
-`~/.cache/mrrp-build`. See the
+`~/.cache/pawth-build`, Catnip's in `~/.cache/catnip-build`, Mrrp's in
+`~/.cache/mrrp-build` and Mlem's in `~/.cache/mlem-build`. See the
 [release guide](releases.md) for later upgrades and rollback.
 
 ## Put the installer in your Arch ISO
@@ -344,8 +350,8 @@ See also [mkarchiso](https://man.archlinux.org/man/mkarchiso.1).
 | **Limine** | The `limine` package, with a pacman hook that keeps its EFI files current. |
 | **Catnip** | [Catnip](https://github.com/TLia1/Catnip), built from source as the new user. It needs `rustup`, which downloads Catnip's pinned Rust toolchain and its UEFI target (allow extra time and about 1.5 GiB); Pawth then builds with rustup's stable toolchain instead of Arch's `rust` package, which conflicts with `rustup`. |
 
-Every loader gets the Penumbra theme, a graphical entry with `splash` and a
-console recovery entry (`systemd.unit=multi-user.target`) for the chosen kernel,
+Every loader gets the Penumbra theme, a graphical entry (`quiet`, plus `splash`
+for Plymouth) and a console recovery entry (`systemd.unit=multi-user.target`) for the chosen kernel,
 using the **installed root's UUID**. Each is also copied to the fallback path
 `/boot/EFI/BOOT/BOOTX64.EFI`. The installer attempts an NVRAM entry named
 "Penumbra (loader)"; if firmware rejects it, choose the disk's fallback boot
@@ -368,7 +374,7 @@ directory. See [rEFInd's manual stanza documentation](https://www.rodsbooks.com/
 `grub-install` runs twice, without touching NVRAM: once to
 `/boot/EFI/grub/grubx64.efi` and once with `--removable` for the fallback path.
 The theme goes to `/boot/grub/themes/penumbra/`. The installer appends its
-settings to `/etc/default/grub`: a 5-second timeout, `quiet splash`, the theme
+settings to `/etc/default/grub`: a 5-second timeout, `quiet` (and `splash` for Plymouth), the theme
 in the same `BEGIN/END PENUMBRA GRUB` block that `tools/install-boot.py` manages,
 and no separate microcode image (it is in the initramfs). The console recovery
 entry is `/etc/grub.d/41_penumbra_console`. Run `grub-mkconfig -o
@@ -396,16 +402,31 @@ sub-entry of the main one), and hides the fallback copy from the menu.
 `catnipctl check` then reports any problem. The package's pacman hook keeps the
 ESP copy up to date when you rebuild Catnip; see Catnip's `docs/installing.md`.
 With snapshots on, Catnip also lists them (see
-[Btrfs and snapshots](#btrfs-and-snapshots)).
+[Btrfs and snapshots](#btrfs-and-snapshots)). With Mlem, `catnip.toml` also sets
+`display.handoff = "image"`: Catnip leaves the theme's planet on the screen, and
+Mlem goes on from it.
 
-### Plymouth
+### Boot splash
 
-Plymouth uses Penumbra's theme and a `systemd` mkinitcpio configuration with
-`plymouth`, `microcode` and `kms` hooks (and `sd-catnip-overlay` for Catnip
-snapshots). `mkinitcpio -P` regenerates the initramfs; the installer checks that
-it contains the theme. CPU microcode is included in the initramfs, so the boot
-entries do not need a separate microcode image.
-See [Plymouth](https://wiki.archlinux.org/title/Plymouth) and
+The initramfs uses a `systemd` mkinitcpio configuration with `microcode` and
+`kms` hooks (and `sd-catnip-overlay` for Catnip snapshots), and the splash's hook
+right after `systemd`. `mkinitcpio -P` regenerates it, after Catnip is set up,
+and the installer checks what went in. CPU microcode is included in the
+initramfs, so the boot entries do not need a separate microcode image.
+
+| Choice | What it installs |
+|---|---|
+| **Plymouth** (default) | The `plymouth` package and hook, with Penumbra's theme, checked in the initramfs. |
+| **Mlem** | [Mlem](https://github.com/TLia1/mlem), built from source as the new user, like Mrrp (allow extra time and disk space). Its package takes Plymouth's place, which is then not installed. Penumbra's theme goes to `/etc/mlem/themes/penumbra/` and `mlem theme apply penumbra` names it in `/etc/mlem/mlem.toml`, after checking that it compiles. The `mlem` hook follows `systemd`; the installer checks that Mlem and its bundle are in the initramfs. |
+| **None** | No splash hook; `quiet` still hides the kernel's messages. |
+
+Mlem's Penumbra theme is made to follow Catnip's and to lead into Mrrp's: after
+Catnip it starts from the boot menu's last picture, pixel for pixel, and Mrrp
+fades in from its last frame. It works after any boot loader, though. If the
+splash ever keeps the system from booting, add `mlem.enable=0` to the kernel
+command line from the boot menu's editor, or boot the console recovery entry.
+See [Plymouth](https://wiki.archlinux.org/title/Plymouth),
+[Boot themes](boot-themes.md#mlem) and
 [microcode](https://wiki.archlinux.org/title/Microcode).
 
 ## If installation stops

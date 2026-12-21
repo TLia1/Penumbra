@@ -98,7 +98,14 @@ PanelWindow {
             clip: true
             radius: Theme.corner(Theme.barHeight / 2 + (22 - Theme.barHeight / 2) * panel.expansion)
             color: Theme.panel
-            border.color: Theme.line
+            // Lit from above like the capsule it grows from; a gradient fill rather than a child,
+            // which would count toward the content's height. Attached to the bar (the tab above),
+            // the sheet stays plain so the two meet without a seam.
+            gradient: Gradient {
+                GradientStop { position: 0; color: Settings.barStyle === "floating" ? Theme.sheened(Theme.panel) : Theme.panel }
+                GradientStop { position: Math.min(1, 140 / Math.max(1, sheet.height)); color: Theme.panel }
+            }
+            border.color: Theme.rim
             opacity: panel.open ? 1 : 0
             focus: panel.open
             Keys.forwardTo: panel.keyTargets

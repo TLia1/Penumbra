@@ -9,19 +9,23 @@ PanelWindow {
     id: root
     screen: Ui.screen
     readonly property bool atTop: Settings.osdPosition === "top"
+    // With the island bar it hangs from the top edge like the bar; otherwise it is a pill of
+    // glass of its own, at the top just below the bar, where the panels open.
+    readonly property bool docked: atTop && Settings.barStyle === "island"
     anchors.bottom: !atTop
     anchors.top: atTop
     // Room around the pill for its shadow.
     readonly property int shadowRoom: 16
     margins.bottom: atTop ? 0 : 80 - shadowRoom
-    margins.top: 0
+    margins.top: atTop && !docked
+        ? Theme.barHeight + 10 + (Settings.barStyle === "floating" ? Theme.gap : 0) - shadowRoom : 0
     exclusionMode: ExclusionMode.Ignore
     implicitWidth: 300 + 2 * shadowRoom
     implicitHeight: 58 + 2 * shadowRoom
     IslandSurface {
         x: root.shadowRoom; y: 0
         width: parent.width - 2 * root.shadowRoom; height: parent.height - root.shadowRoom
-        visible: root.atTop
+        visible: root.docked
         opacity: pill.opacity
     }
     visible: Ui.osdVisible || pill.opacity > 0
@@ -43,19 +47,21 @@ PanelWindow {
         return Ui.osdMuted ? "󰝟" : Ui.osdValue > 60 ? "󰕾" : Ui.osdValue > 25 ? "󰖀" : "󰕿";
     }
 
-    Shadow { target: pill }
+    // Docked, the island is the surface: no pill outline, rim light or shadow of a different shape.
+    Shadow { target: pill; visible: !root.docked }
     Rectangle {
         id: pill
         anchors { fill: parent; margins: root.shadowRoom }
         radius: Theme.corner(height / 2)
-        color: root.atTop ? "transparent" : Theme.glassStrong
-        border.color: Theme.line
+        color: root.docked ? "transparent" : Theme.glassStrong
+        border.color: root.docked ? "transparent" : Theme.rim
         opacity: Ui.osdVisible ? 1 : 0
         scale: Ui.osdVisible ? 1 : 0.92
         Behavior on opacity { NumberAnimation { duration: Theme.normal } }
         Behavior on scale { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutBack } }
 
-        GlassEdge { radius: pill.radius }
+        Sheen { visible: !root.docked }
+        GlassEdge { radius: pill.radius; strength: root.docked ? 0 : 0.22 }
 
         RowLayout {
             anchors { fill: parent; leftMargin: 20; rightMargin: 20 }

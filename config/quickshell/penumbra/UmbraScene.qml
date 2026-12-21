@@ -50,6 +50,7 @@ WallpaperScene {
         z: 5
         active: root.desktop && !root.clean
         running: root.auraRunning
+        covered: root.covered
         radialAura: false
         center: Qt.point(1280, 0)
         orbitRadius: 0

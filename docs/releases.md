@@ -40,7 +40,7 @@ backups identify the files changed before the interruption.
 git clone https://github.com/TLia1/Panumbra.git Penumbra
 cd Penumbra
 git fetch --tags
-git switch --detach v1.0.0
+git switch --detach v1.1.0
 ./install.sh
 ```
 
@@ -71,6 +71,15 @@ tools/build-arch-packages.sh "dist/arch/$(cat VERSION)"
    the timestamped installer backup. Boot loader and initramfs changes have
    their own [boot backup recovery procedure](boot-themes.md#restore-a-boot-backup).
 
+## Migration for 1.1.0
+
+Penumbra's Mrrp theme now fades in from the boot splash's last frame, which needs
+Mrrp 1.1.0 or newer: upgrade Mrrp before applying this release, or the login
+screen theme won't compile (`install.sh` warns when it finds an older Mrrp). The
+Catnip theme gains a handoff picture, which Catnip 1.0.0 ignores. Mlem is
+optional: with it installed, `./install.sh --boot-only` themes Mlem instead of
+offering Plymouth (see [Boot themes](boot-themes.md#mlem)).
+
 ## Migration for 0.1.0
 
 The first versioned release adopts the unversioned installer's configuration
@@ -86,10 +95,10 @@ That installer predates version receipts. After it succeeds, remove
 ## Cutting the next release
 
 Update `VERSION`, the standalone `RELEASE_TAG` in `tools/penumbra-install.sh` and
-these migration notes together. In the same script, set `PAWTH_RELEASE_TAG` and
-`CATNIP_RELEASE_TAG` to the published Pawth and Catnip releases to install by
-default, and `MRRP_DEFAULT_REF` to Mrrp's first release once it has one (until then
-it is the `main` branch). Copy the four to the defaults of `tools/penumbra-install-tui.py`,
+these migration notes together. In the same script, set `PAWTH_RELEASE_TAG`,
+`CATNIP_RELEASE_TAG`, `MRRP_RELEASE_TAG` and `MLEM_RELEASE_TAG` to the published
+Pawth, Catnip, Mrrp and Mlem releases to install by default. Copy the five to the
+defaults of `tools/penumbra-install-tui.py`,
 which only its `--demo` uses; `tests/test_arch_tui.py` fails while they differ.
 Document moves, retired stock files and any preference conversions in both
 directions, and implement them in the installer before tagging.

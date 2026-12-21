@@ -20,35 +20,44 @@ Item {
     // Disconnect the audio binding while resting or covered.
     readonly property var samples: live ? Media.bars : []
 
+    // The launcher is open over this screen (WallpaperScene.covered): the clock steps back rather
+    // than show through the glass behind the results.
+    property bool covered: false
+
     Column {
         z: 1
         x: root.center.x - width / 2
         y: root.clockY
         width: 800
-        visible: root.active && Settings.desktopClock
-        spacing: -8
+        visible: root.active && Settings.desktopClock && opacity > 0
+        opacity: root.covered ? 0 : 1
+        Behavior on opacity { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
+        spacing: -6
         Text {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             text: Qt.formatDateTime(Clock.date, "dddd, d MMMM").toUpperCase()
             font.family: Theme.sans
-            font.pixelSize: 23
+            font.pixelSize: 21
             font.letterSpacing: 5
             font.weight: Font.Medium
             color: root.dateInk
             style: Text.Outline
             styleColor: Theme.alpha(Theme.base, 0.35)
         }
+        // Light figures, all as wide, as on the login screen: the time keeps its place as the
+        // minutes turn.
         Text {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             text: Qt.formatDateTime(Clock.date, "HH:mm")
             font.family: Theme.display
             font.pixelSize: root.clockSize
-            font.weight: Font.DemiBold
-            font.letterSpacing: -root.clockSize / 20
+            font.weight: Font.Light
+            font.letterSpacing: -root.clockSize / 28
+            font.features: { "tnum": 1 }
             color: root.clockInk
-            opacity: 0.86
+            opacity: 0.94
             style: Text.Outline
             styleColor: Theme.alpha(Theme.base, 0.35)
         }

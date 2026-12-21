@@ -29,8 +29,11 @@ Rectangle {
     implicitHeight: Theme.barHeight
     radius: Theme.corner(height / 2)
     color: Theme.glass
-    border.color: Theme.line
+    border.color: Settings.barStyle === "floating" ? Theme.rim : Theme.line
     clip: true
+
+    // The same glass as the capsules beside it.
+    Sheen { visible: Settings.barStyle === "floating" }
 
     Rectangle {
         id: indicator

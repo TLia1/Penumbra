@@ -311,10 +311,13 @@ for x, base, h in [(18, 1330, 560), (66, 1300, 420), (108, 1290, 300), (2470, 13
     w(path(tree(x, base, h, h * .17, rng.uniform(-.4, .4)), '#040307'))
 w('</g>')
 
-w('<g id="wordmark">')
-w('<path d="M2354 150h56" stroke="#b69af7" stroke-width="2"/>')
-w('<text x="2410" y="200" text-anchor="end" font-family="Inter, sans-serif" font-size="20" letter-spacing="9" fill="#c9b8e6">PENUMBRA</text>')
-w('<text x="2410" y="234" text-anchor="end" font-family="Inter, sans-serif" font-size="12" letter-spacing="3" fill="#625775">AFTER THE LIGHT.</text>')
+# Signed in the lower right, on the dark headland, as Eclipse and Dawn are: up in the corner it
+# met the bar on 16:9 screens and showed through the panels that open there. The headland is a
+# layer of its own in the animated scene, so the wordmark goes in front of it (class="front").
+w('<g id="wordmark" class="front">')
+w('<path d="M2354 1330h56" stroke="#b69af7" stroke-width="2"/>')
+w('<text x="2410" y="1380" text-anchor="end" font-family="Inter, sans-serif" font-size="20" letter-spacing="9" fill="#c9b8e6">PENUMBRA</text>')
+w('<text x="2410" y="1414" text-anchor="end" font-family="Inter, sans-serif" font-size="12" letter-spacing="3" fill="#625775">AFTER THE LIGHT.</text>')
 w('</g>')
 w('</svg>')
 

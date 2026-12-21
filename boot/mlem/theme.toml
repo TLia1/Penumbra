@@ -1,0 +1,34 @@
+# Penumbra's boot splash: the ringed planet that Catnip leaves on the screen, with a moonlet on its
+# ring. tools/build-mlem-theme.py draws the pictures here, and Catnip's handoff picture beside them
+# (boot/catnip/handoff.png). Installed as /etc/mlem/themes/penumbra.
+
+[theme]
+name = "Penumbra"
+api = 1
+slint = "1.19"
+entry = "theme.slint"
+
+# Its options: change them in /etc/mlem/mlem.toml, under [theme_options].
+[defaults]
+# Catnip's [handoff] colour, so the theme starts from its frame.
+backdrop = "#07070b"
+accent = "#b69af7"
+planet = "planet.png"
+wordmark = "wordmark.png"
+lock = "lock.png"
+show-wordmark = true
+motion = true
+# The log behind Esc, drawn by Mlem.
+details-background = "#0d0a12"
+details-text = "#e4dced"
+details-accent = "#b69af7"
+
+# Longest sides, in logical pixels: Mlem scales them for each screen.
+[images]
+planet = { size = 512 }
+wordmark = { size = 360 }
+lock = { size = 28 }
+
+[transitions]
+# It starts from the frame Catnip left: no fade.
+entry = "own"

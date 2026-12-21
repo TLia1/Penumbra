@@ -33,7 +33,7 @@ Rectangle {
     radius: Theme.corner(height / 2)
     color: active ? Theme.accent : (interactive && hovered ? Theme.hover : Settings.barStyle === "floating" ? Theme.glass : "transparent")
     border.width: 1
-    border.color: active ? Theme.accentBright : Settings.barStyle === "floating" ? Theme.line : "transparent"
+    border.color: active ? Theme.accentBright : Settings.barStyle === "floating" ? Theme.rim : "transparent"
     Behavior on color { enabled: !Theme.fading; ColorAnimation { duration: Theme.fast } }
     Behavior on implicitWidth { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
 
@@ -56,6 +56,9 @@ Rectangle {
         }
         onExited: root.wheelRest = 0
     }
+
+    // Floating, the capsule is a piece of the panels' glass, lit from above.
+    Sheen { visible: Settings.barStyle === "floating" && !root.active }
 
     // An active capsule takes the focused window's border: accent shading towards accentDeep.
     Rectangle {

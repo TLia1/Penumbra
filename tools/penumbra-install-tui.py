@@ -31,11 +31,11 @@ GIB = 1024 ** 3
 MIN_ROOT_GIB = 32  # Plus the 1 GiB EFI partition; penumbra-install checks the same.
 
 # The keys penumbra-install reads, in order. Values never contain a newline.
-SETTING_KEYS = ('DISK', 'ROOT_FS', 'SNAPSHOTS', 'SWAP_MODE', 'SWAP_GIB', 'KERNEL', 'BOOTLOADER',
+SETTING_KEYS = ('DISK', 'ROOT_FS', 'SNAPSHOTS', 'SWAP_MODE', 'SWAP_GIB', 'KERNEL', 'BOOTLOADER', 'SPLASH',
                 'GPU_NVIDIA_DRIVER', 'GPU_VIDEO_ACCEL', 'SOF_FIRMWARE', 'PRINTING',
                 'TIMEZONE', 'LOCALE', 'KEYMAP', 'LAYOUT', 'HOSTNAME', 'DESKTOP_USER',
                 'SUDO_USER_ENABLED', 'LOGIN_SHELL', 'GREETER', 'FILE_MANAGER', 'EDITOR_CONFIG',
-                'EXTRA_PACKAGES', 'PENUMBRA_REF', 'PAWTH_REF', 'CATNIP_REF', 'MRRP_REF')
+                'EXTRA_PACKAGES', 'PENUMBRA_REF', 'PAWTH_REF', 'CATNIP_REF', 'MRRP_REF', 'MLEM_REF')
 
 # ─── Validation (penumbra-install's validate_settings checks the same rules again) ──
 
@@ -46,6 +46,8 @@ KEYMAP_RE = re.compile(r'[a-zA-Z0-9_-]+')
 LAYOUT_RE = re.compile(r'[a-z0-9_]+(,[a-z0-9_]+)*')
 # What a release's tag looks like, as v1.0.0; main is a branch.
 RELEASE_RE = re.compile(r'v?\d+(\.\d+)*')
+# Penumbra's Mrrp theme hands over from Mlem, which Mrrp releases before this one cannot.
+MRRP_FOR_THEME = 'v1.1.0'
 REF_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,199}')
 COMMIT_RE = re.compile(r'[0-9a-f]{40}')
 PACKAGE_RE = re.compile(r'[a-z0-9@_+][a-z0-9@._+-]{0,99}')
@@ -164,6 +166,19 @@ BOOTLOADERS = [
            'A boot manager themed by text files, with a command-line editor, and boot entries for '
            'btrfs snapshots when snapshots are on. Built on the new system from source: it '
            'downloads a pinned Rust toolchain, which adds time and about 1.5 GiB.'),
+]
+SPLASHES = [
+    Option('plymouth', 'Plymouth',
+           'The usual Linux boot splash, from the repositories, with the Penumbra theme: the planet '
+           'and its ring while the system starts.'),
+    Option('mlem', 'Mlem (built from source)',
+           'A boot splash of its own for Penumbra that takes Plymouth\'s place: a moonlet orbits the '
+           'planet while the system starts. After Catnip it goes on from the boot menu\'s last picture, '
+           'and Mrrp fades in from its last frame. It is young, so know how to boot without it '
+           '(mlem.enable=0 on the kernel command line). Built on the new system from source: it '
+           'downloads a pinned Rust toolchain, which adds time and disk space.'),
+    Option('none', 'None',
+           'No splash: the kernel\'s and the services\' messages stay hidden unless something goes wrong.'),
 ]
 FILESYSTEMS = [
     Option('ext4', 'ext4', 'The simple, mature default. One filesystem for the whole system; no snapshots.'),
@@ -299,12 +314,12 @@ class System:
         lines = (result.stderr or result.stdout).strip().splitlines() or ['This disk cannot be used.']
         return lines[-1].removeprefix('Error: ')
 
-    def check_mrrp_theme(self, ref):
-        """None when that Penumbra revision has a login screen for Mrrp, else the reason."""
-        result = self.run(self.installer, '--check-mrrp-theme', ref, timeout=120)
+    def check_theme(self, project, ref):
+        """None when that Penumbra revision has a theme for Mrrp or Mlem (project), else the reason."""
+        result = self.run(self.installer, f'--check-{project.lower()}-theme', ref, timeout=120)
         if result.returncode == 0:
             return None
-        lines = (result.stderr or result.stdout).strip().splitlines() or ['Could not look for the Mrrp theme.']
+        lines = (result.stderr or result.stdout).strip().splitlines() or [f'Could not look for the {project} theme.']
         return lines[-1].removeprefix('Error: ')
 
     def check_packages(self, names):
@@ -429,10 +444,12 @@ class DemoSystem(System):
     def check_disk(self, path):
         return next(disk.problem for disk in self.disks() if disk.path == path)
 
-    def check_mrrp_theme(self, ref):
+    def check_theme(self, project, ref):
+        # Penumbra's themes for Mrrp and Mlem came with v1.1.0.
         time.sleep(0.3)
-        if ref.startswith('v'):
-            return f'Penumbra {ref} has no theme for Mrrp. Choose a newer Penumbra revision, or SDDM.'
+        if RELEASE_RE.fullmatch(ref) and version_key(ref.removeprefix('v')) < version_key('1.1.0'):
+            other = 'SDDM' if project == 'Mrrp' else 'Plymouth'
+            return f'Penumbra {ref} has no theme for {project}. Choose a newer Penumbra revision, or {other}.'
         return None
 
     def check_packages(self, names):
@@ -470,7 +487,7 @@ class DemoSystem(System):
 
     def remote_refs(self, url):
         time.sleep(0.4)
-        return ['v0.1.0', 'v0.2.0', 'v1.0.0'], ['main', 'mango-only', 'next']
+        return ['v0.1.0', 'v0.2.0', 'v1.0.0', 'v1.1.0'], ['main', 'mango-only', 'next']
 
 
 # ─── Drawing ─────────────────────────────────────────────────────────────────
@@ -1096,11 +1113,12 @@ class App:
             'PENUMBRA_REF': Project('PENUMBRA_REF', 'Penumbra', args.penumbra_url, args.release_tag, False),
             'PAWTH_REF': Project('PAWTH_REF', 'Pawth', args.pawth_url, args.pawth_tag, True),
             'CATNIP_REF': Project('CATNIP_REF', 'Catnip', args.catnip_url, args.catnip_tag, False),
-            'MRRP_REF': Project('MRRP_REF', 'Mrrp', args.mrrp_url, args.mrrp_default, False),
+            'MRRP_REF': Project('MRRP_REF', 'Mrrp', args.mrrp_url, args.mrrp_tag, False),
+            'MLEM_REF': Project('MLEM_REF', 'Mlem', args.mlem_url, args.mlem_tag, False),
         }
         self.s = {
             'DISK': '', 'ROOT_FS': 'ext4', 'SNAPSHOTS': 'no', 'SWAP_MODE': 'partition', 'SWAP_GIB': '8',
-            'KERNEL': 'linux', 'BOOTLOADER': 'refind',
+            'KERNEL': 'linux', 'BOOTLOADER': 'refind', 'SPLASH': 'plymouth',
             'GPU_NVIDIA_DRIVER': '' if self.gpu['nvidia'] else 'none',
             'GPU_VIDEO_ACCEL': 'yes', 'SOF_FIRMWARE': 'yes', 'PRINTING': 'no',
             'TIMEZONE': 'UTC', 'LOCALE': 'en_US.UTF-8', 'KEYMAP': 'us', 'LAYOUT': 'us',
@@ -1110,7 +1128,8 @@ class App:
             'PENUMBRA_REF': args.penumbra_ref or args.release_tag,
             'PAWTH_REF': args.pawth_ref or args.pawth_tag,
             'CATNIP_REF': args.catnip_ref or args.catnip_tag,
-            'MRRP_REF': args.mrrp_ref or args.mrrp_default,
+            'MRRP_REF': args.mrrp_ref or args.mrrp_tag,
+            'MLEM_REF': args.mlem_ref or args.mlem_tag,
         }
         self.disk = None
         self.layout_follows_keymap = True
@@ -1159,7 +1178,7 @@ class App:
     def rows(self):
         s, label = self.s, lambda options, key: next((o.label for o in options if o.key == key), key)
         pawth_used, catnip_used = s['FILE_MANAGER'] == 'pawth', s['BOOTLOADER'] == 'catnip'
-        mrrp_used = s['GREETER'] == 'mrrp'
+        mrrp_used, mlem_used = s['GREETER'] == 'mrrp', s['SPLASH'] == 'mlem'
         swap = {'partition': f'{s["SWAP_GIB"]} GiB partition', 'zram': 'zram (in memory)', 'none': 'none'}[s['SWAP_MODE']]
         on_off = lambda key, on='on', off='off': on if s[key] == 'yes' else off
         package_names = self.extra_packages()
@@ -1178,7 +1197,10 @@ class App:
             Row('section', label='System'),
             Row('item', 'KERNEL', 'Kernel', s['KERNEL'], help='linux, linux-lts or linux-zen, with matching NVIDIA modules when needed.'),
             Row('item', 'BOOTLOADER', 'Boot loader', label(BOOTLOADERS, s['BOOTLOADER']),
-                help='rEFInd, GRUB, Limine or Catnip, each with the Penumbra theme, the Plymouth splash and a console recovery entry.'),
+                help='rEFInd, GRUB, Limine or Catnip, each with the Penumbra theme and a console recovery entry.'),
+            Row('item', 'SPLASH', 'Boot splash', label(SPLASHES, s['SPLASH']),
+                help='What the screen shows between the boot menu and the login screen: Plymouth or Mlem, '
+                     'with the Penumbra theme, or nothing.'),
             Row('item', 'TIMEZONE', 'Timezone', s['TIMEZONE'], help='The clock\'s timezone, such as Europe/Paris.'),
             Row('item', 'LOCALE', 'Language (locale)', s['LOCALE'], help='Language and formats for dates, numbers and messages.'),
             Row('item', 'KEYMAP', 'Console keyboard', s['KEYMAP'],
@@ -1225,6 +1247,8 @@ class App:
                 help=f'The boot manager\'s revision: a branch or a tag of {self.args.catnip_url}'),
             Row('item', 'MRRP_REF', 'Mrrp', self.ref_label('MRRP_REF') if mrrp_used else 'not used (SDDM)',
                 help=f'The login screen\'s revision: a branch or a tag of {self.args.mrrp_url}'),
+            Row('item', 'MLEM_REF', 'Mlem', self.ref_label('MLEM_REF') if mlem_used else 'not used',
+                help=f'The boot splash\'s revision: a branch or a tag of {self.args.mlem_url}'),
             Row('section'),
             Row('action', 'INSTALL', 'Review and install',
                 help='Check the settings, then continue to the download and the disk-erasure confirmation.'),
@@ -1431,10 +1455,16 @@ class App:
 
     def edit_bootloader(self):
         choice = self.ui.choose('Boot loader', BOOTLOADERS, self.s['BOOTLOADER'],
-                                'Each gets the Penumbra theme, a graphical entry with the Plymouth splash, '
+                                'Each gets the Penumbra theme, a graphical entry with the boot splash, '
                                 'a console recovery entry and a copy at the firmware\'s fallback path.')
         if choice:
             self.s['BOOTLOADER'] = choice
+
+    def edit_splash(self):
+        choice = self.ui.choose('Boot splash', SPLASHES, self.s['SPLASH'],
+                                'Shown from the boot menu to the login screen.')
+        if choice:
+            self.s['SPLASH'] = choice
 
     def edit_timezone(self):
         zones = self.cached('timezones', self.system.timezones)
@@ -1653,6 +1683,12 @@ class App:
             return
         self.edit_ref('MRRP_REF')
 
+    def edit_mlem_ref(self):
+        if self.s['SPLASH'] != 'mlem':
+            self.ui.message('Mlem', 'Mlem is only downloaded when it is the boot splash.', 'warn')
+            return
+        self.edit_ref('MLEM_REF')
+
     # ── Review ──
 
     def problems(self):
@@ -1672,14 +1708,20 @@ class App:
             found.append(('GPU_NVIDIA_DRIVER', 'Choose the NVIDIA driver.'))
         if s['SNAPSHOTS'] == 'yes' and s['ROOT_FS'] != 'btrfs':
             found.append(('SNAPSHOTS', 'Snapshots need Btrfs.'))
-        if s['GREETER'] == 'mrrp':
-            self.ui.busy(f'Looking for the Mrrp theme in Penumbra {s["PENUMBRA_REF"]}...')
+        for project, used in (('Mrrp', s['GREETER'] == 'mrrp'), ('Mlem', s['SPLASH'] == 'mlem')):
+            if not used:
+                continue
+            self.ui.busy(f'Looking for the {project} theme in Penumbra {s["PENUMBRA_REF"]}...')
             try:
-                problem = self.system.check_mrrp_theme(s['PENUMBRA_REF'])
+                problem = self.system.check_theme(project, s['PENUMBRA_REF'])
             except (OSError, subprocess.TimeoutExpired) as error:
-                problem = f'Could not look for the Mrrp theme: {error}'
+                problem = f'Could not look for the {project} theme: {error}'
             if problem:
                 found.append(('PENUMBRA_REF', problem))
+        ref = s['MRRP_REF']
+        if (s['GREETER'] == 'mrrp' and RELEASE_RE.fullmatch(ref)
+                and version_key(ref.removeprefix('v')) < version_key(MRRP_FOR_THEME.removeprefix('v'))):
+            found.append(('MRRP_REF', f'Penumbra\'s login screen needs Mrrp {MRRP_FOR_THEME} or newer, not {ref}.'))
         return found
 
     def summary(self):
@@ -1699,6 +1741,8 @@ class App:
             sources.append(f'Catnip {self.ref_label("CATNIP_REF")}')
         if s['GREETER'] == 'mrrp':
             sources.append(f'Mrrp {self.ref_label("MRRP_REF")}')
+        if s['SPLASH'] == 'mlem':
+            sources.append(f'Mlem {self.ref_label("MLEM_REF")}')
         packages = wrap(s['EXTRA_PACKAGES'] or 'none', 60)
         rows = [
             ('Disk', self.disk_label()),
@@ -1707,6 +1751,7 @@ class App:
             ('Snapshots', self.snapshot_label() if s['ROOT_FS'] == 'btrfs' else 'none (ext4)'),
             ('Kernel', s['KERNEL']),
             ('Boot loader', label(BOOTLOADERS, s['BOOTLOADER'])),
+            ('Boot splash', label(SPLASHES, s['SPLASH'])),
             ('Graphics', graphics),
             ('Hardware', ', '.join(hardware) or 'nothing extra'),
             ('Region', f'{s["TIMEZONE"]}, {s["LOCALE"]}'),
@@ -1753,18 +1798,21 @@ def parse_args(argv):
     parser.add_argument('--output', help='where to write the settings (KEY=VALUE lines)')
     parser.add_argument('--demo', action='store_true', help='preview with invented disks; changes nothing')
     parser.add_argument('--gpu', default=None, help='detected vendors, e.g. intel=1,amd=0,nvidia=1')
-    parser.add_argument('--release-tag', default='v1.0.0')
+    parser.add_argument('--release-tag', default='v1.1.0')
     parser.add_argument('--pawth-tag', default='v1.0.0')
-    parser.add_argument('--catnip-tag', default='v1.0.0')
-    parser.add_argument('--mrrp-default', default='main', help='a branch, as long as Mrrp has no release')
+    parser.add_argument('--catnip-tag', default='v1.1.0')
+    parser.add_argument('--mrrp-tag', default='v1.1.0')
+    parser.add_argument('--mlem-tag', default='v1.0.0')
     parser.add_argument('--penumbra-url', default='https://github.com/TLia1/Panumbra.git')
     parser.add_argument('--pawth-url', default='https://github.com/TLia1/Pawth.git')
     parser.add_argument('--catnip-url', default='https://github.com/TLia1/Catnip.git')
     parser.add_argument('--mrrp-url', default='https://github.com/TLia1/mrrp.git')
+    parser.add_argument('--mlem-url', default='https://github.com/TLia1/mlem.git')
     parser.add_argument('--penumbra-ref')
     parser.add_argument('--pawth-ref')
     parser.add_argument('--catnip-ref')
     parser.add_argument('--mrrp-ref')
+    parser.add_argument('--mlem-ref')
     args = parser.parse_args(argv)
     if not args.demo and not (args.installer and args.output):
         parser.error('--installer and --output are required (or use --demo)')

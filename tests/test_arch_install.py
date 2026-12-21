@@ -138,7 +138,7 @@ class ArchInstaller(unittest.TestCase):
             fetch = '''
                 WORK=$DIRECTORY/work-$REF; mkdir "$WORK"
                 git clone -q --branch "$REF" "$PENUMBRA" "$WORK/Penumbra"
-                MRRP_URL=$MRRP MRRP_REF=$MRRP_DEFAULT_REF PENUMBRA_REF=$REF GREETER=mrrp
+                MRRP_URL=$MRRP MRRP_REF=main PENUMBRA_REF=$REF GREETER=mrrp
                 fetch_mrrp; echo "$MRRP_COMMIT"; cat "$WORK/mrrp-build/PKGBUILD"; mrrp_recipe /build
             '''
             check = bash(fetch, env={**env, 'REF': 'main'})
@@ -151,6 +151,62 @@ class ArchInstaller(unittest.TestCase):
             self.assertNotEqual(check.returncode, 0)
             self.assertIn('has no theme for Mrrp', check.stderr)
             self.assertIn('No disk has been erased', check.stderr)
+
+    def test_mlem_preflight_fetches_its_release_and_needs_its_penumbra_theme(self):
+        theme = 'boot/mlem/theme.toml'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {**os.environ, 'HOME': directory, 'GIT_CONFIG_NOSYSTEM': '1'}
+
+            def commit(name, files):
+                path = root / name
+                git = ['git', '-C', str(path), '-c', 'user.name=Test', '-c', 'user.email=test@example.org']
+                if not path.exists():
+                    path.mkdir()
+                    subprocess.run([*git, 'init', '-q', '-b', 'main'], env=env, check=True)
+                for rel, text in files.items():
+                    (path / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (path / rel).write_text(text)
+                subprocess.run([*git, 'add', '.'], env=env, check=True)
+                subprocess.run([*git, 'commit', '-qm', 'change'], env=env, check=True)
+                return path, git
+
+            penumbra, git = commit('penumbra', {'VERSION': '1.0.0\n'})
+            subprocess.run([*git, 'tag', 'old'], env=env, check=True)
+            commit('penumbra', {theme: '[theme]\nname = "Penumbra"\n'})
+            mlem, git = commit('mlem', {'packaging/PKGBUILD': 'pkgname=(mlem-git mlem-preview-git)\nsource=(online)\n',
+                                        'packaging/mlem.install': '', 'rust-toolchain.toml': ''})
+            release = subprocess.check_output([*git, 'rev-parse', 'HEAD'], env=env, text=True).strip()
+            subprocess.run([*git, 'tag', 'v1.0.0'], env=env, check=True)
+            commit('mlem', {'README.md': 'development\n'})
+            env.update(PENUMBRA=penumbra.as_uri(), MLEM=mlem.as_uri(), DIRECTORY=directory)
+
+            for ref, ok, message in (('main', True, ''), ('old', False, 'has no theme for Mlem')):
+                with self.subTest(ref=ref):
+                    check = bash('PENUMBRA_URL=$PENUMBRA; check_mlem_theme "$REF"', env={**env, 'REF': ref})
+                    self.assertEqual(check.returncode == 0, ok, check.stderr)
+                    self.assertIn(message, check.stderr)
+            fetch = '''
+                WORK=$DIRECTORY/work-$REF; mkdir "$WORK"
+                git clone -q --branch "$REF" "$PENUMBRA" "$WORK/Penumbra"
+                MLEM_URL=$MLEM MLEM_REF=$MLEM_RELEASE_TAG PENUMBRA_REF=$REF SPLASH=mlem
+                fetch_mlem; echo "$MLEM_COMMIT"; cat "$WORK/mlem-build/PKGBUILD"; mlem_recipe /build
+            '''
+            check = bash(fetch, env={**env, 'REF': 'main'})
+            self.assertEqual(check.returncode, 0, check.stderr)
+            lines = check.stdout.splitlines()
+            # The pinned release, not the newer commit on main.
+            self.assertEqual(lines[0], release)
+            self.assertEqual(lines[-2:], ['pkgname=(mlem-git)', f'source=("mlem::git+file:///build/mlem.git#commit={release}")'])
+            check = bash(fetch, env={**env, 'REF': 'old'})
+            self.assertNotEqual(check.returncode, 0)
+            self.assertIn('has no theme for Mlem', check.stderr)
+            self.assertIn('No disk has been erased', check.stderr)
+
+    def test_pins_and_the_mlem_theme_in_this_checkout(self):
+        pins = bash('printf "%s\\n" "$RELEASE_TAG" "$CATNIP_RELEASE_TAG" "$MRRP_RELEASE_TAG" "$MLEM_RELEASE_TAG"')
+        self.assertEqual(pins.stdout.split(), ['v' + (ROOT / 'VERSION').read_text().strip(), 'v1.1.0', 'v1.1.0', 'v1.0.0'])
+        self.assertTrue((ROOT / bash('printf %s "$MLEM_THEME"').stdout).is_file())
 
     def test_graphics_detects_hybrid_gpus_but_ignores_nvidia_audio(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -309,6 +365,21 @@ partition_disk
         self.assertTrue(result.stdout.isascii(), 'Use firmware-safe menu labels')
         self.assertTrue((ROOT / 'boot/catnip/theme.toml').is_file())
         self.assertTrue((ROOT / 'boot/catnip/icons/arch.png').is_file())
+        self.assertNotIn('handoff', config['display'])
+
+    def test_kernel_arguments_follow_the_boot_splash(self):
+        import tomllib
+        for splash, args in (('plymouth', 'quiet splash'), ('mlem', 'quiet'), ('none', 'quiet')):
+            with self.subTest(splash=splash):
+                setup = f'SPLASH={splash}; '
+                self.assertIn(f'"root=UUID=1 rw {args}"', bash(setup + 'refind_config 1').stdout)
+                self.assertIn(f'    cmdline: root=UUID=1 rw {args}\n', bash(setup + 'limine_config 1').stdout)
+                self.assertIn(f'GRUB_CMDLINE_LINUX_DEFAULT="loglevel=3 {args}"', bash(setup + 'grub_defaults').stdout)
+                config = tomllib.loads(bash(setup + 'catnip_config 1').stdout)
+                self.assertEqual(config['entry'][0]['options'], f'root=UUID=1 rw {args}')
+                # Catnip leaves its picture on the screen only for Mlem, which goes on from it.
+                self.assertEqual(config['display'].get('handoff'), 'image' if splash == 'mlem' else None)
+                self.assertEqual(bash(setup + 'splash_label').returncode, 0)
 
     def test_bootloader_paths_and_labels(self):
         for loader, label, path in (('refind', 'rEFInd', r'\EFI\refind\refind_x64.efi'),
@@ -407,7 +478,8 @@ cat "$HOME/calls"
         LAYOUT='us', HOSTNAME='penumbra', DESKTOP_USER='penumbratest', SUDO_USER_ENABLED='yes',
         LOGIN_SHELL='fish', GREETER='mrrp', FILE_MANAGER='pawth', EDITOR_CONFIG='yes',
         EXTRA_PACKAGES='bat git-delta',
-        PENUMBRA_REF='v1.0.0', PAWTH_REF='v1.0.0', CATNIP_REF='v1.0.0', MRRP_REF='main')
+        SPLASH='mlem', PENUMBRA_REF='v1.1.0', PAWTH_REF='v1.0.0', CATNIP_REF='v1.1.0', MRRP_REF='v1.1.0',
+        MLEM_REF='v1.0.0')
 
     # Validation reads only inventories: the disk, keymap and size checks are mocked.
     VALIDATION_MOCKS = """
@@ -467,6 +539,7 @@ GPU_INTEL=1 GPU_AMD=0 GPU_NVIDIA=0
             (dict(SWAP_GIB='32'), 'too small'),
             (dict(KERNEL='linux-hardened'), 'Invalid kernel'),
             (dict(BOOTLOADER='systemd-boot'), 'Invalid boot loader'),
+            (dict(SPLASH='bootsplash'), 'Invalid boot splash'),
             (dict(GPU_NVIDIA_DRIVER='open'), 'without a detected NVIDIA'),
             (dict(PRINTING='maybe'), 'yes or no'),
             (dict(TIMEZONE='../../etc/passwd'), 'Unknown timezone'),
@@ -484,6 +557,7 @@ GPU_INTEL=1 GPU_AMD=0 GPU_NVIDIA=0
             (dict(PAWTH_REF='../main'), 'Invalid Pawth'),
             (dict(CATNIP_REF='-main'), 'Catnip needs'),
             (dict(MRRP_REF='a..b'), 'Mrrp needs'),
+            (dict(MLEM_REF='v1.0.0.lock'), 'Mlem needs'),
         ]
         for changes, message in cases:
             with self.subTest(changes=changes):
@@ -563,6 +637,13 @@ GPU_INTEL=1 GPU_AMD=0 GPU_NVIDIA=0
         self.assertEqual(hooks[-3:], ['filesystems', 'sd-catnip-overlay', 'fsck'])
         self.assertIn('plymouth', hooks)
         self.assertNotIn('sd-catnip-overlay', bash('BOOTLOADER=grub SNAPSHOTS=yes; mkinitcpio_hooks').stdout)
+        # Each splash hook right after systemd's, which Mlem's needs.
+        for splash, after in (('plymouth', ['plymouth']), ('mlem', ['mlem']), ('none', [])):
+            with self.subTest(splash=splash):
+                hooks = bash(f'SPLASH={splash}; mkinitcpio_hooks').stdout.split()
+                self.assertEqual(hooks[:2 + len(after)], ['base', 'systemd', *after, 'autodetect'][:2 + len(after)])
+                self.assertEqual(hooks[2 + len(after)], 'autodetect')
+                self.assertFalse({'plymouth', 'mlem'} - set(after) & set(hooks))
 
     def test_planned_packages(self):
         def planned(setup):
@@ -586,6 +667,14 @@ GPU_INTEL=1 GPU_AMD=0 GPU_NVIDIA=0
         packages = planned('GREETER=mrrp')
         self.assertIn('rustup', packages)
         self.assertNotIn('sddm', packages)
+        # The boot splash: Plymouth from the repositories by default; Mlem, which conflicts with it,
+        # from source.
+        self.assertIn('plymouth', planned(':'))
+        packages = planned('SPLASH=mlem')
+        self.assertIn('rustup', packages)
+        self.assertNotIn('plymouth', packages)
+        packages = planned('SPLASH=none')
+        self.assertFalse({'plymouth', 'rustup'} & set(packages))
 
     def test_target_fstab_drops_subvolid_and_adds_only_our_swap(self):
         result = bash("""

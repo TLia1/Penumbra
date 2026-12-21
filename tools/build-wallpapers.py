@@ -43,7 +43,7 @@ for name in scenes:
         continue
     source = (assets / f'{name}.svg').read_text()
     # The wordmark blurs into a smudge on the lock screen and crowds the SDDM card.
-    clean = re.sub(r'<g id="wordmark">.*?</g>\n', '', source, flags=re.S)
+    clean = re.sub(r'<g id="wordmark"[^>]*>.*?</g>\n', '', source, flags=re.S)
     assert clean.count('<text') == 0 and clean != source, f'wordmark group not found in {name}.svg'
     (assets / f'{name}-clean.svg').write_text(clean)
     for variant in (name, f'{name}-clean'):
@@ -52,7 +52,9 @@ default_wallpaper = palette.PRESETS['penumbra']['wallpaper']
 shutil.copyfile(assets / f'{default_wallpaper}-clean.png', root / 'system/usr/share/sddm/themes/penumbra/wallpaper.png')
 
 # Animated scenes: every top-level `layer-*` element becomes its own cropped PNG, drawn in
-# document order; whatever is left (sky gradient, wordmark) is the backdrop. Stars are drawn
+# document order; whatever is left (sky gradient, wordmark) is the backdrop. A wordmark with
+# class="front" sits where the foreground layers would cover it, so it is a layer of its own
+# instead, drawn in front of them all over the one backdrop without it. Stars are drawn
 # by QML so they can twinkle, and glows are rendered brighter so they can breathe both ways.
 ns = 'http://www.w3.org/2000/svg'
 ET.register_namespace('', ns)
@@ -63,6 +65,8 @@ def belongs(child, layer):
     child_id = child.get('id') or ''
     if child_id.startswith('layer-'):
         return child_id == f'layer-{layer}'
+    if child_id == 'wordmark' and child.get('class') == 'front':
+        return layer == 'wordmark'
     return layer is None or child.tag == f'{{{ns}}}defs'
 
 
@@ -91,9 +95,15 @@ for name, metadata in scenes.items():
     names = [child.get('id')[6:] for child in scene if (child.get('id') or '').startswith('layer-')]
     # The lock screen animates the scene too, over a backdrop without the wordmark.
     clean = copy.deepcopy(scene)
-    clean.remove(clean.find(f"{{{ns}}}g[@id='wordmark']"))
-    layers = [render(scene, out, None, 'sky'), render(clean, out, None, 'sky-clean')]
+    mark = clean.find(f"{{{ns}}}g[@id='wordmark']")
+    clean.remove(mark)
+    front = mark.get('class') == 'front'
+    layers = [render(clean, out, None, 'sky-clean')]
+    if not front:
+        layers.insert(0, render(scene, out, None, 'sky'))
     layers += [render(scene, out, layer, layer) for layer in names if layer != 'stars']
+    if front:
+        layers.append(render(scene, out, 'wordmark', 'wordmark'))
     stars = [{'x': float(star.get('cx')), 'y': float(star.get('cy')), 'r': float(star.get('r')),
               'opacity': float(star.get('opacity')), 'glint': star.get('class') == 'glint'}
              for star in scene.find(f".//*[@id='layer-stars']")]

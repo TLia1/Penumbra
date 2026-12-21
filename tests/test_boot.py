@@ -35,6 +35,24 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(updated, boot.plymouth_hooks(updated))
             self.assertIn(f'keyboard keymap {crypt} filesystems fsck', updated)
 
+    def test_mlem_hook_takes_plymouths_place_after_systemd(self):
+        text = 'HOOKS=(base systemd plymouth autodetect microcode kms keyboard sd-vconsole sd-encrypt block filesystems fsck)\n'
+        updated = boot.mlem_hooks(text)
+        self.assertIn('HOOKS=(base systemd mlem autodetect microcode kms keyboard sd-vconsole sd-encrypt block filesystems fsck)', updated)
+        self.assertEqual(boot.mlem_hooks(updated), updated)
+        self.assertIn('systemd mlem autodetect', boot.mlem_hooks('HOOKS=(base mlem systemd autodetect)\n'))
+        # And back: Plymouth's own place, without Mlem.
+        self.assertIn('systemd plymouth autodetect', boot.plymouth_hooks(updated))
+        for text in ('HOOKS=(base udev autodetect)', 'HOOKS=(base systemd udev)', 'HOOKS=(base systemd sd-plymouth)'):
+            with self.assertRaises(ValueError):
+                boot.mlem_hooks(text)
+
+    def test_catnip_handoff_only_with_penumbra_and_no_choice_made(self):
+        themed = '[display]\ntheme = "penumbra"\n'
+        self.assertEqual(boot.catnip_handoff(themed), '[display]\nhandoff = "image"\ntheme = "penumbra"\n')
+        for text in ('', '[display]\ntheme = "default-grid"\n', '[display]\ntheme = "penumbra"\nhandoff = "firmware"\n'):
+            self.assertEqual(boot.catnip_handoff(text), text)
+
     def test_uki_splash_preserves_quoted_arguments(self):
         original = 'quiet  root=UUID=example param="two words"'
         updated = boot.uki_splash_cmdline(original + '\n')
@@ -517,6 +535,61 @@ class IntegrationTests(unittest.TestCase):
                 boot.apply_plymouth(catnip=config)
             run.assert_not_called()
         self.assertEqual(self.snapshot(), self.original)
+
+    def mlem_fixture(self):
+        config = self.catnip_fixture('[display]\ntheme = "penumbra"\n\n[[entry]]\nid = "arch"\nkernel = "/vmlinuz-linux"\noptions = "root=UUID=x rw quiet"\n')
+        self.write('/etc/mkinitcpio.conf', 'HOOKS=(base systemd plymouth autodetect keyboard sd-vconsole block filesystems fsck)\n')
+        self.write('/usr/lib/initcpio/install/mlem', 'hook')
+        self.write('/etc/mlem/mlem.toml', 'version = 1\n\n[splash]\ntheme = "default"\n')
+        self.original = self.snapshot()
+        return config
+
+    def fake_mlem(self, *args):
+        self.fake_run(*args)
+        if args[:3] == ('mlem', 'theme', 'apply'):
+            # The bundle is made from what is there when the images are built.
+            self.assertIn('handoff = "image"', (self.root / 'boot/EFI/catnip/catnip.toml').read_text())
+            self.assertTrue((self.root / 'etc/mlem/themes/penumbra/theme.slint').is_file())
+            self.write('/etc/mlem/mlem.toml', 'version = 1\n\n[splash]\ntheme = "penumbra"\n')
+
+    def test_mlem_theme_hook_and_catnip_handoff_then_restore(self):
+        config = self.mlem_fixture()
+        listing = 'usr/lib/mlem/mlemd\nusr/lib/mlem/bundle\n'
+        with patch.object(boot.shutil, 'which', return_value='/bin/mock'), patch.object(boot, 'run', side_effect=self.fake_mlem) as run, \
+                patch.object(boot, 'generate_grub') as generate, patch.object(boot.subprocess, 'check_output', return_value=listing):
+            boot.apply_mlem(config)
+            generate.assert_not_called()
+            self.assertIn(('mlem', 'theme', 'apply', 'penumbra', '--no-initramfs'), [c.args for c in run.call_args_list])
+        self.assertIn('HOOKS=(base systemd mlem autodetect', (self.root / 'etc/mkinitcpio.conf').read_text())
+        self.assertIn('handoff = "image"', config.read_text())
+        # The kernel command line is left alone: Mlem needs no splash.
+        self.assertNotIn('splash', config.read_text())
+        self.assertEqual((self.root / 'boot/initramfs-linux.img').read_text(), 'new image')
+        boot.restore(next((self.root / 'backups').iterdir()))
+        self.assertEqual(self.snapshot(), self.original)
+        self.assertFalse((self.root / 'etc/mlem/themes/penumbra').exists())
+
+    def test_mlem_image_without_bundle_rolls_back(self):
+        config = self.mlem_fixture()
+        with patch.object(boot.shutil, 'which', return_value='/bin/mock'), patch.object(boot, 'run', side_effect=self.fake_mlem), \
+                patch.object(boot.subprocess, 'check_output', return_value='usr/lib/mlem/mlemd\n'):
+            with self.assertRaisesRegex(ValueError, 'usr/lib/mlem/bundle'):
+                boot.apply_mlem(config)
+        self.assertEqual(self.snapshot(), self.original)
+
+    def test_mlem_needs_the_systemd_hook(self):
+        self.write('/etc/mkinitcpio.conf', 'HOOKS=(base udev plymouth autodetect keyboard filesystems fsck)\n')
+        self.original = self.snapshot()
+        with patch.object(boot.shutil, 'which', return_value='/bin/mock'), patch.object(boot, 'run') as run:
+            with self.assertRaisesRegex(ValueError, 'mkinitcpio hook is missing'):
+                boot.apply_mlem()
+            self.write('/usr/lib/initcpio/install/mlem', 'hook')
+            with self.assertRaisesRegex(ValueError, 'systemd hook'):
+                boot.apply_mlem()
+            run.assert_not_called()
+        (self.root / 'usr/lib/initcpio/install/mlem').unlink()
+        self.assertEqual(self.snapshot(), self.original)
+
 
 if __name__ == '__main__':
     unittest.main()

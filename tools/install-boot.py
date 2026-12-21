@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Opt-in boot themes. Never installs GRUB, Limine, rEFInd or Catnip, or writes boot sectors/EFI entries."""
+"""Opt-in boot themes. Never installs GRUB, Limine, rEFInd, Catnip, Plymouth or Mlem, or writes boot
+sectors/EFI entries."""
 import argparse
 import copy
 import datetime
@@ -59,7 +60,8 @@ def splash_defaults(text):
     return text + '\n' + replacement + '\n'
 
 
-def plymouth_hooks(text):
+def hooks_array(text):
+    """The one plain HOOKS array of mkinitcpio.conf: its match and its hooks."""
     matches = list(re.finditer(r'^HOOKS=\(([^)]*)\)', text, re.M))
     if len(matches) != 1 or len(re.findall(r'^\s*HOOKS[+]?=', text, re.M)) != 1:
         raise ValueError('Expected one plain HOOKS array; custom configuration needs manual setup.')
@@ -68,13 +70,29 @@ def plymouth_hooks(text):
         raise ValueError('Dynamic HOOKS array is unsupported.')
     if 'plymouth-encrypt' in hooks or 'sd-plymouth' in hooks:
         raise ValueError('Legacy Plymouth hooks require manual migration.')
+    return matches[0], hooks
+
+
+def plymouth_hooks(text):
+    match, hooks = hooks_array(text)
     anchors = [h for h in ('udev', 'systemd') if h in hooks]
     if len(anchors) != 1:
         raise ValueError('Expected either udev or systemd in HOOKS.')
-    hooks = [h for h in hooks if h != 'plymouth']
+    hooks = [h for h in hooks if h not in ('plymouth', 'mlem')]
     hooks.insert(hooks.index(anchors[0]) + 1, 'plymouth')
     # Preserve keyboard, encryption, root filesystem and all other hooks.
-    return text[:matches[0].start()] + 'HOOKS=(' + ' '.join(hooks) + ')' + text[matches[0].end():]
+    return text[:match.start()] + 'HOOKS=(' + ' '.join(hooks) + ')' + text[match.end():]
+
+
+def mlem_hooks(text):
+    """mlem right after systemd, in the place of plymouth: Mlem's hook needs systemd's."""
+    match, hooks = hooks_array(text)
+    if 'systemd' not in hooks or 'udev' in hooks:
+        raise ValueError('Mlem needs the systemd hook in HOOKS, not udev: a busybox initramfs '
+                         'cannot ask it for passphrases. Change HOOKS first (see the Arch wiki on mkinitcpio).')
+    hooks = [h for h in hooks if h not in ('plymouth', 'mlem')]
+    hooks.insert(hooks.index('systemd') + 1, 'mlem')
+    return text[:match.start()] + 'HOOKS=(' + ' '.join(hooks) + ')' + text[match.end():]
 
 
 def preset_jobs(directory):
@@ -693,22 +711,22 @@ def catnip_load(text, name='catnip.toml'):
         raise ValueError(f'{name} does not parse ({error}); fix it first (sudo catnipctl check).')
 
 
-def catnip_theme(text):
-    """Set display.theme to Penumbra's theme; every other key stays as it was."""
+def catnip_display(text, key, value):
+    """Set display.<key> to the string `value`; every other key stays as it was."""
     data = catnip_load(text)
-    if data.get('display', {}).get('theme') == CATNIP_THEME:
+    if data.get('display', {}).get(key) == value:
         return text
     expected = copy.deepcopy(data)
-    expected.setdefault('display', {})['theme'] = CATNIP_THEME
+    expected.setdefault('display', {})[key] = value
     lines = text.splitlines(keepends=True)
     headers = [i for i, line in enumerate(lines) if re.match(r'\s*\[', line)]
     tables = [i for i in headers if re.fullmatch(r'\s*\[\s*display\s*\]\s*(#.*)?\s*', lines[i])]
-    setting = f'theme = "{CATNIP_THEME}"'
+    setting = f'{key} = "{value}"'
     if tables:
         start = tables[0]
         stop = next((i for i in headers if i > start), len(lines))
         for index in range(start + 1, stop):
-            match = re.match(r'(\s*)theme\s*=', lines[index])
+            match = re.match(rf'(\s*){re.escape(key)}\s*=', lines[index])
             if match:
                 ending = lines[index][len(lines[index].rstrip('\r\n')):]
                 lines[index] = match[1] + setting + ending
@@ -717,15 +735,29 @@ def catnip_theme(text):
             lines.insert(start + 1, setting + '\n')
     elif 'display' in data:
         raise ValueError('catnip.toml sets display with dotted keys or an inline table; '
-                         f'set display.theme = "{CATNIP_THEME}" there manually.')
+                         f'set display.{key} = "{value}" there manually.')
     else:
         if lines and not lines[-1].endswith('\n'):
             lines[-1] += '\n'
         lines += (['\n'] if lines else []) + ['[display]\n', setting + '\n']
     result = ''.join(lines)
     if catnip_load(result) != expected:
-        raise ValueError(f'Could not set display.theme in catnip.toml safely; set it to "{CATNIP_THEME}" manually.')
+        raise ValueError(f'Could not set display.{key} in catnip.toml safely; set it to "{value}" manually.')
     return result
+
+
+def catnip_theme(text):
+    """Set display.theme to Penumbra's theme; every other key stays as it was."""
+    return catnip_display(text, 'theme', CATNIP_THEME)
+
+
+def catnip_handoff(text):
+    """With Penumbra's theme, let Catnip leave its planet on the screen for Mlem to take over
+    (display.handoff = "image"). A handoff that is already chosen stays."""
+    display = catnip_load(text).get('display', {})
+    if display.get('theme') != CATNIP_THEME or 'handoff' in display:
+        return text
+    return catnip_display(text, 'handoff', 'image')
 
 
 def apply_catnip(config):
@@ -907,16 +939,45 @@ def stock_splash_preset_updates(directory):
     return updates
 
 
+def check_mkinitcpio():
+    if any(Path(d).exists() and any(Path(d).iterdir()) for d in ('/etc/initcpio/post', '/usr/lib/initcpio/post')):
+        raise ValueError('Custom mkinitcpio post hooks require manual setup to avoid extra boot writes.')
+    if list(Path('/etc/mkinitcpio.conf.d').glob('*.conf')):
+        raise ValueError('mkinitcpio drop-ins require manual setup; no hooks changed.')
+
+
+def build_images(tx, config, jobs, cmdline, wanted):
+    """Build each image beside the one it replaces, and check that it holds every path in
+    `wanted` and a UKI the command line `cmdline`. The caller moves them into place."""
+    staged_images = []
+    for kernel, image, options in jobs:
+        stage = tx.stage(image)
+        uki = image.suffix == '.efi'
+        uki_options = ['--cmdline', '/etc/kernel/cmdline'] if uki else []
+        run('mkinitcpio', '-c', str(config), '-k', str(kernel), '-U' if uki else '-g', str(stage), *options, *uki_options)
+        if uki:
+            if uki_section(stage, '.cmdline').rstrip(b'\0').decode().strip() != cmdline:
+                raise ValueError('Rebuilt UKI changed the embedded kernel command line.')
+            with tempfile.TemporaryDirectory() as directory:
+                initrd = Path(directory) / 'initrd'
+                initrd.write_bytes(uki_section(stage, '.initrd'))
+                listing = subprocess.check_output(['lsinitcpio', str(initrd)], text=True)
+        else:
+            listing = subprocess.check_output(['lsinitcpio', str(stage)], text=True)
+        if not all(path in listing for path in wanted):
+            raise ValueError(f'Generated initramfs lacks {", ".join(p for p in wanted if p not in listing)}.')
+        os.chmod(stage, image.stat().st_mode & 0o777)
+        staged_images.append((stage, image))
+    return staged_images
+
+
 def apply_plymouth(limine=None, refind=None, catnip=None):
     """Install the splash; `limine`, `refind` or `catnip` is the confirmed loader config, else GRUB boots."""
     if not shutil.which('mkinitcpio') or not Path('/usr/lib/initcpio/install/plymouth').is_file():
         raise ValueError('Supported mkinitcpio Plymouth hook is missing.')
     if not Path('/usr/lib/plymouth/two-step.so').is_file():
         raise ValueError('Plymouth two-step plugin missing.')
-    if any(Path(d).exists() and any(Path(d).iterdir()) for d in ('/etc/initcpio/post', '/usr/lib/initcpio/post')):
-        raise ValueError('Custom mkinitcpio post hooks require manual setup to avoid extra boot writes.')
-    if list(Path('/etc/mkinitcpio.conf.d').glob('*.conf')):
-        raise ValueError('mkinitcpio drop-ins require manual setup; no hooks changed.')
+    check_mkinitcpio()
     config = Path('/etc/mkinitcpio.conf')
     # The boot loader's own copy of the kernel command line, which gains splash.
     defaults = limine or catnip or (Path('/boot/refind_linux.conf') if refind else Path('/etc/default/grub'))
@@ -982,25 +1043,8 @@ def apply_plymouth(limine=None, refind=None, catnip=None):
         elif not uki_jobs:
             defaults.write_text(cmdline)
         run('plymouth-set-default-theme', 'penumbra')
-        staged_images = []
-        for kernel, image, options in jobs:
-            stage = tx.stage(image)
-            uki = image.suffix == '.efi'
-            uki_options = ['--cmdline', '/etc/kernel/cmdline'] if uki else []
-            run('mkinitcpio', '-c', str(config), '-k', str(kernel), '-U' if uki else '-g', str(stage), *options, *uki_options)
-            if uki:
-                if uki_section(stage, '.cmdline').rstrip(b'\0').decode().strip() != cmdline:
-                    raise ValueError('Rebuilt UKI changed the embedded kernel command line.')
-                with tempfile.TemporaryDirectory() as directory:
-                    initrd = Path(directory) / 'initrd'
-                    initrd.write_bytes(uki_section(stage, '.initrd'))
-                    listing = subprocess.check_output(['lsinitcpio', str(initrd)], text=True)
-            else:
-                listing = subprocess.check_output(['lsinitcpio', str(stage)], text=True)
-            if 'usr/bin/plymouth' not in listing or 'penumbra.plymouth' not in listing:
-                raise ValueError('Generated initramfs does not contain Plymouth and Penumbra.')
-            os.chmod(stage, image.stat().st_mode & 0o777)
-            staged_images.append((stage, image))
+        staged_images = build_images(tx, config, jobs, cmdline if uki_jobs else None,
+                                     ('usr/bin/plymouth', 'penumbra.plymouth'))
         # UKIs carry their command line and initrd; keep their existing GRUB chainload entries.
         # Limine, rEFInd and Catnip entries name the images directly, so they need no regeneration.
         if not uki_jobs and not limine and not refind and not catnip:
@@ -1008,6 +1052,76 @@ def apply_plymouth(limine=None, refind=None, catnip=None):
         for stage, image in staged_images:
             os.replace(stage, image)
     print('Penumbra Plymouth theme applied and initramfs rebuilt. Reboot when convenient.')
+
+
+MLEM_THEME = 'penumbra'
+
+
+def mlem_installed():
+    """Mlem takes Plymouth's place: it is the plymouth command, and conflicts with its package."""
+    return bool(shutil.which('mlem')) and Path('/usr/lib/mlem/mlemd').is_file()
+
+
+def apply_mlem(catnip=None):
+    """Make Penumbra Mlem's theme, put Mlem's hook in HOOKS and rebuild every image. `catnip` is
+    a confirmed catnip.toml: with Penumbra's theme, it hands its planet over to Mlem.
+
+    The kernel command line stays as it is: Mlem needs no splash, and quiet keeps the picture."""
+    if not shutil.which('mkinitcpio') or not Path('/usr/lib/initcpio/install/mlem').is_file():
+        raise ValueError("Mlem's mkinitcpio hook is missing. Elsewhere, copy boot/mlem to "
+                         f'/etc/mlem/themes/{MLEM_THEME}, then: sudo mlem theme apply {MLEM_THEME}')
+    check_mkinitcpio()
+    config = Path('/etc/mkinitcpio.conf')
+    hooks = mlem_hooks(config.read_text())
+    jobs = preset_jobs(Path('/etc/mkinitcpio.d'))
+    uki_jobs = [job for job in jobs if job[1].suffix == '.efi']
+    if uki_jobs and len(uki_jobs) != len(jobs):
+        raise ValueError('Mixed UKI/initramfs presets require manual setup.')
+    for _, image, _ in uki_jobs:
+        check_uki(image)
+    cmdline = Path('/etc/kernel/cmdline').read_text().strip() if uki_jobs else None
+    # Arch's logo in a UKI would be drawn over Catnip's frame, before Mlem starts.
+    preset_updates = stock_splash_preset_updates(Path('/etc/mkinitcpio.d')) if uki_jobs else {}
+    if uki_jobs:
+        jobs = [(kernel, image, without_stock_splash(options)) for kernel, image, options in jobs]
+    handoff = None
+    if catnip and catnip.is_file():
+        text = catnip.read_text()
+        handoff = catnip_handoff(text)
+        handoff = None if handoff == text else handoff
+    needed = sum(image.stat().st_size for _, image, _ in jobs) + 256 * 1024 * 1024
+    if shutil.disk_usage(Path('/boot')).free < needed:
+        raise ValueError('Insufficient free /boot space for safe staged initramfs builds.')
+    settings = Path('/etc/mlem/mlem.toml')
+    with Transaction('mlem') as tx:
+        for path in (config, settings):
+            if path.is_symlink():
+                raise ValueError(f'Symlinked configuration needs manual setup: {path}')
+            tx.save(path)
+        for _, image, _ in jobs:
+            tx.save(image)
+        for path, updated in preset_updates.items():
+            tx.save(path)
+            path.write_text(updated)
+        deploy(tx, ROOT / 'boot/mlem', Path('/etc/mlem/themes') / MLEM_THEME)
+        # Before the images: `mlem bundle` takes Catnip's handoff picture into them.
+        if handoff:
+            replace_text(tx, catnip, handoff)
+        config.write_text(hooks)
+        # Checks that the theme compiles, and changes the theme line of mlem.toml and nothing else.
+        run('mlem', 'theme', 'apply', MLEM_THEME, '--no-initramfs')
+        staged_images = build_images(tx, config, jobs, cmdline, ('usr/lib/mlem/mlemd', 'usr/lib/mlem/bundle'))
+        for stage, image in staged_images:
+            os.replace(stage, image)
+    if handoff:
+        print('Catnip now leaves its planet on the screen for Mlem (display.handoff = "image").')
+    try:
+        words = Path('/proc/cmdline').read_text().split()
+    except OSError:
+        words = []
+    if words and 'quiet' not in words:
+        print('Add quiet to the kernel command line: without it, kernel messages cover the picture until Mlem starts.')
+    print('Penumbra Mlem theme applied and initramfs rebuilt. `mlem doctor` checks the rest. Reboot when convenient.')
 
 
 def main():
@@ -1044,6 +1158,12 @@ def main():
             apply_refind(refind)
         if available and ask('Apply the Penumbra GRUB theme (back up and preserve existing menu)'):
             apply_grub()
+        # Mlem takes Plymouth's place, and needs no loader's command line: only its hook and theme.
+        if mlem_installed():
+            print('Mlem: installed; it takes the place of Plymouth.')
+            if ask('Apply Penumbra to Mlem (theme, mlem hook after systemd, rebuild initramfs)'):
+                apply_mlem(catnip_theme_config)
+            return
         # ./install.sh --boot-only offers to install it, with the distribution's package manager.
         installed = bool(shutil.which('plymouth-set-default-theme'))
         print('Plymouth: ' + ('installed.' if installed else 'not installed.'))

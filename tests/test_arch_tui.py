@@ -67,10 +67,12 @@ class InstallerInterface(unittest.TestCase):
     def test_demo_defaults_match_the_installer_pins(self):
         # penumbra-install passes these; the defaults only serve --demo, but should not drift.
         result = bash('printf "%s\\n" "$RELEASE_TAG" "$PAWTH_RELEASE_TAG" "$CATNIP_RELEASE_TAG" '
-                      '"$MRRP_DEFAULT_REF" "$PENUMBRA_URL" "$PAWTH_URL" "$CATNIP_URL" "$MRRP_URL"')
+                      '"$MRRP_RELEASE_TAG" "$MLEM_RELEASE_TAG" "$PENUMBRA_URL" "$PAWTH_URL" "$CATNIP_URL" '
+                      '"$MRRP_URL" "$MLEM_URL"')
         args = tui.parse_args(['--demo'])
-        self.assertEqual(result.stdout.split(), [args.release_tag, args.pawth_tag, args.catnip_tag, args.mrrp_default,
-                                                 args.penumbra_url, args.pawth_url, args.catnip_url, args.mrrp_url])
+        self.assertEqual(result.stdout.split(), [args.release_tag, args.pawth_tag, args.catnip_tag, args.mrrp_tag,
+                                                 args.mlem_tag, args.penumbra_url, args.pawth_url, args.catnip_url,
+                                                 args.mrrp_url, args.mlem_url])
 
     def test_refs_are_validated_like_the_installer(self):
         commit = '03f9dce408753fecc090833ec573255a5093a225'
@@ -145,29 +147,55 @@ class InstallerInterface(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr + text)
         self.assertEqual(result.stdout, '/dev/nvme0n1|btrfs|yes|lia|nouveau')
 
-    def test_mrrp_is_offered_with_its_branch(self):
+    def test_mrrp_and_mlem_are_offered_with_their_releases(self):
         app = tui.App(None, tui.DemoSystem(), tui.parse_args(['--demo']))
         rows = {row.key: row for row in app.rows()}
         self.assertEqual(rows['GREETER'].value, 'SDDM')
+        self.assertEqual(rows['SPLASH'].value, 'Plymouth')
         self.assertTrue(rows['MRRP_REF'].value.startswith('not used'))
-        app.s.update(GREETER='mrrp', GPU_NVIDIA_DRIVER='nouveau')
+        self.assertTrue(rows['MLEM_REF'].value.startswith('not used'))
+        app.s.update(GREETER='mrrp', SPLASH='mlem', GPU_NVIDIA_DRIVER='nouveau')
         rows = {row.key: row for row in app.rows()}
-        # A branch is not called a release; a tag would be.
-        self.assertEqual(rows['MRRP_REF'].value, 'Branch main (default)')
-        self.assertEqual(rows['PENUMBRA_REF'].value, 'Release v1.0.0 (default)')
-        self.assertIn('Mrrp Branch main (default)', ' '.join(line.strip() for line, _ in app.summary()))
+        self.assertEqual(rows['MRRP_REF'].value, 'Release v1.1.0 (default)')
+        self.assertEqual(rows['MLEM_REF'].value, 'Release v1.0.0 (default)')
+        self.assertEqual(rows['PENUMBRA_REF'].value, 'Release v1.1.0 (default)')
+        summary = ' '.join(line.strip() for line, _ in app.summary())
+        self.assertIn('Mrrp Release v1.1.0 (default)', summary)
+        self.assertIn('Mlem Release v1.0.0 (default)', summary)
+        self.assertIn('Boot splash  Mlem (built from source)', summary)
+        # A branch is not called a release.
+        app.s['MRRP_REF'] = 'main'
+        app.projects['MRRP_REF'] = app.projects['MRRP_REF']._replace(release='main')
+        self.assertEqual({row.key: row for row in app.rows()}['MRRP_REF'].value, 'Branch main (default)')
 
-    def test_mrrp_needs_a_penumbra_revision_with_its_theme(self):
+    def test_mrrp_and_mlem_need_a_penumbra_revision_with_their_themes(self):
         class Quiet:
             def busy(self, text):
                 pass
         app = tui.App(Quiet(), tui.DemoSystem(), tui.parse_args(['--demo']))
-        app.s.update(DISK='/dev/sda', DESKTOP_USER='lia', GPU_NVIDIA_DRIVER='nouveau')
+        app.s.update(DISK='/dev/sda', DESKTOP_USER='lia', GPU_NVIDIA_DRIVER='nouveau', PENUMBRA_REF='v1.0.0')
         self.assertEqual(app.problems(), [])
-        app.s['GREETER'] = 'mrrp'
-        self.assertEqual([key for key, _ in app.problems()], ['PENUMBRA_REF'])
-        app.s['PENUMBRA_REF'] = 'main'
-        self.assertEqual(app.problems(), [])
+        for key, value, project in (('GREETER', 'mrrp', 'Mrrp'), ('SPLASH', 'mlem', 'Mlem')):
+            with self.subTest(project=project):
+                app.s[key] = value
+                problems = app.problems()
+                self.assertEqual([key for key, _ in problems], ['PENUMBRA_REF'])
+                self.assertIn(f'no theme for {project}', problems[0][1])
+                app.s['PENUMBRA_REF'] = 'v1.1.0'
+                self.assertEqual(app.problems(), [])
+                app.s.update({key: tui.App(Quiet(), tui.DemoSystem(), tui.parse_args(['--demo'])).s[key],
+                              'PENUMBRA_REF': 'v1.0.0'})
+
+    def test_penumbra_login_screen_needs_mrrp_1_1(self):
+        class Quiet:
+            def busy(self, text):
+                pass
+        app = tui.App(Quiet(), tui.DemoSystem(), tui.parse_args(['--demo']))
+        app.s.update(DISK='/dev/sda', DESKTOP_USER='lia', GPU_NVIDIA_DRIVER='nouveau', GREETER='mrrp')
+        for ref, ok in (('v1.1.0', True), ('v1.0.0', False), ('main', True), ('v1.2.0', True)):
+            with self.subTest(ref=ref):
+                app.s['MRRP_REF'] = ref
+                self.assertEqual([key for key, _ in app.problems()], [] if ok else ['MRRP_REF'])
 
     def test_quitting_writes_nothing(self):
         with tempfile.TemporaryDirectory() as directory:

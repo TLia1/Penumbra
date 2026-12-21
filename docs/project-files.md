@@ -11,7 +11,7 @@ Penumbra is a Wayland desktop bundle for Arch Linux and derivatives. MangoWM man
 | `.github/workflows/ci.yml` | GitHub Actions workflow: installs the Arch test toolchain, runs Python and Node tests, runs ShellCheck, builds packages, checks installer compatibility and release pins, and publishes packages for version tags. |
 | `.gitignore` | Excludes Python bytecode caches and local `dist/arch` package build output. |
 | `README.md` | Project introduction, installation paths, first-login shortcuts, preview links, and guide index. |
-| `VERSION` | Current source release version (`1.0.0` in this checkout); package and ISO builders use it for release tagging. |
+| `VERSION` | Current source release version (`1.1.0` in this checkout); package and ISO builders use it for release tagging. |
 | `install.sh` | Main source installer and uninstaller. Detects or accepts a distribution, installs packages, applies user and system files, substitutes settings placeholders, backs up changes, offers optional boot integration, and supports preview/partial-install modes. |
 | `EXTENDING.md` | Developer guide for distribution ports, installer settings, Quickshell features, palette changes, generated files, and pre-commit workflow. |
 
@@ -21,7 +21,7 @@ Penumbra is a Wayland desktop bundle for Arch Linux and derivatives. MangoWM man
 |---|---|
 | `docs/archiso.md` | The Arch ISO installer and its interface, disk layouts, boot loaders, snapshots, ISO build steps, resulting services, and scope limits. |
 | `docs/appearance.md` | Curated and custom palettes, wallpapers, app colours, cursor themes, and appearance commands. |
-| `docs/boot-themes.md` | Optional GRUB, Limine, rEFInd, Catnip, and Plymouth integration, supported system layouts, and backup recovery. |
+| `docs/boot-themes.md` | Optional GRUB, Limine, rEFInd, Catnip, Plymouth, and Mlem integration, supported system layouts, and backup recovery. |
 | `docs/desktop.md` | Desktop shortcuts and how to use shell panels, displays, workspaces, capture, casting, and system controls. |
 | `docs/installation.md` | Installer options and settings, personal override files, backup contents, rollback, and uninstall. |
 | `docs/maintenance.md` | Routine maintenance commands, generated-file rebuilds, tests, logs, IPC, and preview tools. |
@@ -38,6 +38,7 @@ Penumbra is a Wayland desktop bundle for Arch Linux and derivatives. MangoWM man
 | `tools/build-arch-packages.sh` | Builds the four Arch packages from the current source checkout, including local changes. |
 | `tools/build-boot-assets.py` | Renders the source boot artwork into GRUB, Limine, rEFInd, Catnip, and Plymouth assets. |
 | `tools/build-cursors.py` | Turns the authored cursor SVGs into the installed Xcursor theme and its standard cursor names. |
+| `tools/build-mlem-theme.py` | Draws the planet that Catnip leaves on the screen (`boot/catnip/handoff.png`, `handoff@2x.png`) and Mlem's matching pictures in `boot/mlem/`: the planet, the wordmark and the lock. They line up, so rebuild them together. |
 | `tools/build-mrrp-theme.py` | Draws the three aligned pictures of the Mrrp login screen: the lake and sky, the corona, and the bright edge of the moon. |
 | `tools/build-palette.py` | Renders `palette/palette.toml` into the checked-in colour files and app themes. |
 | `tools/build-shaders.py` | Compiles the GLSL fragment shader sources into Qt `.qsb` shader binaries used by Quickshell. |
@@ -422,6 +423,10 @@ These files are copied only by the opt-in boot-theme installer. They change appe
 | `boot/refind/background.png` | rEFInd menu background. |
 | `boot/refind/selection_big.png`, `boot/refind/selection_small.png` | Large and small rEFInd selection marks. |
 | `boot/refind/icons/*.png` | rEFInd operating-system and tool icons: `func_about`, `func_exit`, `func_firmware`, `func_hidden`, `func_reset`, `func_shell`, `func_shutdown`; `os_arch`, `os_cachyos`, `os_debian`, `os_endeavouros`, `os_fedora`, `os_linux`, `os_manjaro`, `os_nixos`, `os_ubuntu`, `os_unknown`, `os_win`, `os_win8`, `os_windows`; and `tool_fwupdate`, `tool_memtest`, `tool_shell` (each name has the `.png` extension). |
+| `boot/catnip/handoff.png`, `handoff@2x.png` | The frame Catnip leaves for the boot splash with `display.handoff = "image"`, at scales 1 and 2. |
+| `boot/mlem/theme.toml` | Registers the Mlem theme: its options, pictures and entrance. |
+| `boot/mlem/theme.slint` | Mlem boot splash: the planet from Catnip's handoff, the orbiting moonlet, the progress ring, the passphrase card and the shutdown, reboot and update phases. |
+| `boot/mlem/planet.png`, `wordmark.png`, `lock.png` | Pictures drawn by `tools/build-mlem-theme.py`. |
 | `boot/plymouth/penumbra.plymouth` | Plymouth theme descriptor selecting its renderer and script/assets. |
 | `boot/plymouth/background.png` | Full-screen splash background. |
 | `boot/plymouth/{box,bullet,capslock,entry,keyboard,lock}.png` | Password-entry box, progress bullet, Caps Lock indicator, entry field, keyboard indicator, and lock indicator. |

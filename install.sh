@@ -22,6 +22,9 @@ UNIT_DIRS=(/etc/systemd/system /usr/local/lib/systemd/system /usr/lib/systemd/sy
 DISPLAY_MANAGER_LINK=/etc/systemd/system/display-manager.service
 MRRP_PAGE=https://github.com/TLia1/mrrp
 MRRP_THEME=/etc/mrrp/themes/penumbra
+# Penumbra's Mrrp theme starts from Mlem's last frame (Mrrp.splash), which Mrrp has from this release.
+MRRP_NEEDED=1.1.0
+MLEM_PAGE=https://github.com/TLia1/mlem
 
 usage() {
     cat <<EOF
@@ -31,7 +34,8 @@ Parts (default: all of them):
   --user-only          Only copy your configuration; no sudo, no packages.
   --system-only        Only the system part: packages, login screen, services.
                        Needs root; normally started by the full install.
-  --boot-only          Only the optional GRUB, Limine, rEFInd, Catnip and Plymouth themes.
+  --boot-only          Only the optional GRUB, Limine, rEFInd, Catnip and Plymouth or
+                       Mlem themes.
   --uninstall          Undo every Penumbra install: put back the files each run
                        replaced and remove the ones it added. Packages stay.
                        With --user-only, only your account's files.
@@ -56,9 +60,12 @@ Settings (detected on the first run, then remembered in $SETTINGS_FILE):
   --automount on|off   Mount USB drives, memory cards and phones when plugged in.
 The shell's Settings pages (Super+,) change all but the login shell, at once.
 
-Login screen: Penumbra has a theme for SDDM and one for Mrrp ($MRRP_PAGE).
-  It installs neither. It sets up the ones it finds, keeps the one that is
-  enabled, and warns when there is none.
+Login screen: Penumbra has a theme for SDDM and one for Mrrp $MRRP_NEEDED or newer
+  ($MRRP_PAGE). It installs neither. It sets up the ones it finds, keeps the
+  one that is enabled, and warns when there is none.
+
+Boot splash: with Mlem ($MLEM_PAGE), Penumbra themes Mlem and never offers
+  Plymouth, which Mlem replaces.
 
 Other options:
   -y, --yes            Don't ask about the settings; use the saved or detected ones.
@@ -530,11 +537,27 @@ install_system_files() {
     fi
 }
 
+# version_at_least HAVE WANT: whether version HAVE (1.2.3) is WANT or newer.
+version_at_least() {
+    [[ $(printf '%s\n' "$2" "$1" | sort -V | head -n 1) == "$2" ]]
+}
+
+# An older Mrrp cannot compile Penumbra's theme, and shows its own with an error instead.
+check_mrrp_version() {
+    local have
+    have=$(mrrp --version 2>/dev/null) || return 0
+    have=${have##* } have=${have#v}
+    [[ $have =~ ^[0-9]+(\.[0-9]+)*$ ]] || return 0
+    version_at_least "$have" "$MRRP_NEEDED" \
+        || warn "Penumbra's Mrrp theme needs Mrrp $MRRP_NEEDED or newer; this is $have, which shows its own theme with an error instead. Update Mrrp from $MRRP_PAGE."
+}
+
 # use_mrrp_theme IS_NEW: choose Penumbra's theme in Mrrp's configuration when it has just been added.
 # Later runs update its files and leave the choice to you.
 use_mrrp_theme() {
     local conf=/etc/mrrp/mrrp.toml current
     command -v mrrp >/dev/null || { warn "Mrrp's command is missing, so its theme stays as it is."; return 0; }
+    check_mrrp_version
     # The one in use has a star in front.
     current=$(mrrp theme list 2>/dev/null | sed -n 's/^\* *\([^ ]*\).*/\1/p') || true
     [[ $current != penumbra ]] || return 0
@@ -755,12 +778,19 @@ run_system_part() {
     echo "System backup: $BACKUP"
 }
 
+# Mlem replaces Plymouth: it is the plymouth command, and its package conflicts with Plymouth's.
+mlem_installed() {
+    command -v mlem >/dev/null && [[ -x /usr/lib/mlem/mlemd ]]
+}
+
 # Boot assets are deliberately outside system/: deploy only after opt-in. The package comes from
 # the distribution; tools/install-boot.py does the rest.
 run_boot_part() {
     [[ -d $ROOT/boot ]] || die 'Install penumbra-boot to use --boot-only.'
-    if ! command -v plymouth-set-default-theme >/dev/null \
-        && ask "Install Plymouth (${PLYMOUTH_PACKAGES[*]}) for the boot splash?"; then
+    if mlem_installed; then
+        echo 'Found Mlem: it is the boot splash, so Plymouth is not offered.'
+    elif ! command -v plymouth-set-default-theme >/dev/null \
+        && ask "Install Plymouth (${PLYMOUTH_PACKAGES[*]}) for the boot splash? (Or Mlem, from source: $MLEM_PAGE)"; then
         pkg_install "${PLYMOUTH_PACKAGES[@]}" || warn 'Plymouth was not installed.'
     fi
     python3 "$ROOT/tools/install-boot.py"
@@ -1467,7 +1497,7 @@ WORK_DIR=$(mktemp -d)
 trap 'rm -rf -- "$WORK_DIR"' EXIT
 case $PART in
     boot)
-        (( ! PLAN )) || { echo "Optional boot phase: Plymouth and boot menu themes"; exit 0; }
+        (( ! PLAN )) || { echo "Optional boot phase: Plymouth or Mlem, and boot menu themes"; exit 0; }
         if [[ $EUID == 0 ]]; then run_boot_part; else sudo "$ROOT/install.sh" --boot-only --distro "$DISTRO"; fi
         ;;
     system)

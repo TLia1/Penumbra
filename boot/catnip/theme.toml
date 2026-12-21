@@ -38,6 +38,13 @@ color = "$bg"
 image = "background.png"
 fit = "cover"
 
+# What Catnip leaves on the screen for the boot splash, with display.handoff = "image"
+# (Catnip 1.1.0 and later; older ones ignore it). Mlem's Penumbra theme (boot/mlem) draws
+# the same planet again and goes on from it. Made by tools/build-mlem-theme.py.
+[handoff]
+color = "$bg"
+image = "handoff.png"
+
 [fonts]
 body = { file = "@sans", size = 17 }
 bold = { file = "@sans-bold", size = 17 }

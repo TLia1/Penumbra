@@ -40,10 +40,16 @@ PanelWindow {
                 width: column.width
                 notification: modelData
                 opacity: 0
-                x: 40
-                Component.onCompleted: { opacity = 1; x = 0; }
+                // The slide-in runs on a transform, not on x: the column's move transition sets
+                // x to where a card stood when it moved, so a card pushed down while still
+                // sliding in (notifications that arrive together) stopped short, off the edge.
+                transform: Translate {
+                    id: slide
+                    x: 40
+                    Behavior on x { NumberAnimation { duration: Theme.slow; easing.type: Easing.OutExpo } }
+                }
+                Component.onCompleted: { opacity = 1; slide.x = 0; }
                 Behavior on opacity { NumberAnimation { duration: Theme.normal } }
-                Behavior on x { NumberAnimation { duration: Theme.slow; easing.type: Easing.OutExpo } }
 
                 Timer {
                     interval: Notifs.timeout(card.modelData)

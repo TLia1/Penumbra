@@ -140,8 +140,12 @@ Singleton {
                 delete received[n.id];
                 root.received = received;
             });
-            const shown = rule !== "silent" && (!root.dnd || n.urgency === NotificationUrgency.Critical);
-            if (shown)
+            // A reload hands back the notifications it kept (lastGeneration): history, not news.
+            // They return without a popup or a sound, apart from critical ones still waiting.
+            const fresh = !n.lastGeneration;
+            const shown = rule !== "silent" && (!root.dnd || n.urgency === NotificationUrgency.Critical)
+                && (fresh || n.urgency === NotificationUrgency.Critical);
+            if (shown && fresh)
                 root.chime(n);
             if (shown) {
                 const stack = [n, ...root.popups];

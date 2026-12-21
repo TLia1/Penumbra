@@ -137,6 +137,8 @@ Scope {
                     exclusionMode: ExclusionMode.Ignore
                     color: "transparent"
                     readonly property var monitor: Wm.monitorFor(screen)
+                    // The launcher is open on this screen, over the desktop clock.
+                    readonly property bool launcherOver: Ui.launcherOpen && Ui.screen?.name === screen?.name
                     readonly property bool musicVisible: output.wantsMusic && width > 0 && height >= musicWidget.y + musicWidget.height
                         && !Wm.screenCovered(monitor, width, height)
                     mask: Region {
@@ -179,6 +181,7 @@ Scope {
                                     anchors.fill: parent
                                     active: foreground.status === Image.Ready
                                     running: window.auraRunning
+                                    covered: window.launcherOver
                                     center: Qt.point(parent.width / 2, parent.height / 2)
                                     orbitRadius: parent.height * 0.22
                                     clockY: parent.height * 0.15
@@ -199,6 +202,7 @@ Scope {
                             MoonwakeScene {
                                 desktop: true
                                 running: window.running
+                                covered: window.launcherOver
                                 auraRunning: window.auraRunning
                                 pixelScale: Math.max(window.width / width, window.height / height) * window.devicePixelRatio
                             }
@@ -208,6 +212,7 @@ Scope {
                             UmbraScene {
                                 desktop: true
                                 running: window.running
+                                covered: window.launcherOver
                                 auraRunning: window.auraRunning
                                 pixelScale: Math.max(window.width / width, window.height / height) * window.devicePixelRatio
                             }
@@ -219,6 +224,7 @@ Scope {
                                 sceneTint: Ui.wallpaperScenes[root.scene]?.tint ?? "#c4a6ff"
                                 desktop: true
                                 running: window.running
+                                covered: window.launcherOver
                                 auraRunning: window.auraRunning
                                 pixelScale: Math.max(window.width / width, window.height / height) * window.devicePixelRatio
                             }
@@ -230,6 +236,7 @@ Scope {
                                 sceneTint: Ui.wallpaperScenes[root.scene]?.tint ?? "#c4a6ff"
                                 desktop: true
                                 running: window.running
+                                covered: window.launcherOver
                                 auraRunning: window.auraRunning
                                 pixelScale: Math.max(window.width / width, window.height / height) * window.devicePixelRatio
                             }

@@ -4,6 +4,7 @@
 // session starts the moon moves on and lets the first light through.
 
 import { Mrrp, Phase, PowerAction } from "@mrrp";
+import { SplashCover } from "@mrrp-widgets";
 import { P } from "palette.slint";
 
 global Ui {
@@ -847,9 +848,11 @@ export component Greeter inherits Window {
     property <int> left: Ui.left;
     changed left => { root.back(); }
     // Not in init: pictures are still being prepared then, and the entrance would be over before
-    // anybody sees it.
+    // anybody sees it. After Mlem, its last frame covers the screen first, and the eclipse begins
+    // as that fades.
+    property <bool> from-splash: Mrrp.splash.width > 0;
     Timer {
-        interval: 16ms;
+        interval: root.from-splash ? 300ms : 16ms;
         running: !root.has-begun;
         triggered => { root.has-begun = true; }
     }
@@ -1142,5 +1145,10 @@ export component Greeter inherits Window {
             font-size: Ui.letters(13);
             overflow: elide;
         }
+    }
+
+    // Mlem's last frame, held and then faded into the eclipse (Mrrp 1.1.0 and later).
+    SplashCover {
+        fade: Ui.time(700ms);
     }
 }

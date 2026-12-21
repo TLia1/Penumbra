@@ -1,0 +1,494 @@
+// Penumbra's boot splash for Mlem: the wallpaper's ringed planet, which Catnip has already left in
+// the middle of the screen (its [handoff] picture). Nothing jumps when Mlem takes over: the picture
+// stays where it is, a moonlet comes out from behind the planet and starts its orbit, and the name
+// fades in below. The ring fills with light as the boot goes on, once Mlem knows how long a boot
+// takes. Asked for a passphrase, the planet moves up to make room; the ring brightens as you type,
+// a bead of light races round it while the passphrase is checked, and a refused one turns the
+// light rose and shakes the card, as on Penumbra's lock and login screens.
+//
+// When the screen held something else, the firmware's logo or nothing, that fades out and
+// planet.png, the same picture with transparency, fades in. tools/build-mlem-theme.py draws both.
+
+import { Mlem, Phase, PromptKind } from "@mlem";
+import { BridgeLogo, CapsLockHint, Logo, Messages, PassphraseField, Style } from "@mlem-widgets";
+
+// Penumbra's palette.
+global P {
+    out property <color> shade: #07070b;
+    out property <color> surface: #100d18;
+    out property <color> field: #1a1424;
+    out property <color> line: #ad83e2;
+    out property <color> glow: #dac5ff;
+    out property <color> moon: #f6efff;
+    out property <color> text: #e9e1f5;
+    out property <color> text-soft: #c8bbde;
+    out property <color> subtle: #aa9cbd;
+    out property <color> rose: #ef8fa4;
+    out property <color> amber: #e5c89a;
+}
+
+// The 1x handoff picture and the planet in it, in its pixels: tools/build-mlem-theme.py has the
+// same numbers.
+global Planet {
+    out property <float> width: 512;
+    out property <float> height: 384;
+    out property <float> radius: 62;
+    // 2.2 and 0.48 radii.
+    out property <float> ring-x: 136.4;
+    out property <float> ring-y: 29.76;
+    out property <angle> tilt: -17deg;
+
+    // A point of the ring, `t` round it from its right end through its near side, about the
+    // planet's centre.
+    public pure function x(t: angle) -> float {
+        return ring-x * cos(t) * cos(tilt) - ring-y * sin(t) * sin(tilt);
+    }
+    public pure function y(t: angle) -> float {
+        return ring-x * cos(t) * sin(tilt) + ring-y * sin(t) * cos(tilt);
+    }
+    // How much of a point of the ring shows: all of it on the near side, less on the far side,
+    // and nothing where the planet is in front.
+    public pure function seen(t: angle) -> float {
+        return sin(t) > 0 ? 1
+            : (0.55 + 0.45 * clamp(sin(t) * 4 + 1, 0, 1))
+                * clamp((sqrt(pow(ring-x * cos(t), 2) + pow(ring-y * sin(t), 2)) - radius) / 5, 0, 1);
+    }
+}
+
+// Part of the ring as a line of light, from `from` to `to`, at most half of it. Drawn in the
+// picture's pixels about the planet's centre, which `scale` makes logical ones: place it so that
+// its middle is the planet's.
+component RingArc inherits Path {
+    in property <float> scale;
+    in property <angle> from;
+    in property <angle> to;
+    in property <brush> ink;
+    in property <float> thickness;
+    width: Planet.width * root.scale * 1px;
+    height: Planet.height * root.scale * 1px;
+    viewbox-x: -Planet.width / 2;
+    viewbox-y: -Planet.height / 2;
+    viewbox-width: Planet.width;
+    viewbox-height: Planet.height;
+    stroke: root.ink;
+    stroke-width: root.thickness * root.scale * 1px;
+    stroke-line-cap: round;
+
+    MoveTo {
+        x: Planet.x(root.from);
+        y: Planet.y(root.from);
+    }
+    ArcTo {
+        x: Planet.x(root.to);
+        y: Planet.y(root.to);
+        radius-x: Planet.ring-x;
+        radius-y: Planet.ring-y;
+        x-rotation: Planet.tilt / 1deg;
+        large-arc: false;
+        // Further round is clockwise on the screen.
+        sweep: root.to > root.from;
+    }
+}
+
+// A glowing line along the ring: a wide faint stroke, a narrower one and a bright core.
+component RingLight inherits Rectangle {
+    in property <float> scale;
+    in property <angle> from;
+    in property <angle> to;
+    in property <color> ink;
+    in property <float> strength;
+    width: 0px;
+    height: 0px;
+    for stroke in [
+        { thickness: 9, alpha: 0.07 },
+        { thickness: 4.5, alpha: 0.16 },
+        { thickness: 1.6, alpha: 0.85 },
+    ]: RingArc {
+        x: -self.width / 2;
+        y: -self.height / 2;
+        scale: root.scale;
+        from: root.from;
+        to: root.to;
+        thickness: stroke.thickness;
+        ink: root.ink.with-alpha(stroke.alpha * clamp(root.strength, 0, 1));
+    }
+}
+
+export component Splash inherits Window {
+    // Behind everything: the colour of Catnip's handoff frame (boot/catnip/theme.toml).
+    in property <color> backdrop: #07070b;
+    // The ring's light, the moonlet's and the field's.
+    in-out property <color> accent <=> Style.accent;
+    // The planet, for a screen that held something else.
+    in property <image> planet;
+    in property <image> wordmark;
+    in property <image> lock;
+    in property <bool> show-wordmark: true;
+    // False: the moonlet stays where it is, and nothing shakes.
+    in property <bool> motion: true;
+
+    init => {
+        Style.ink = P.text;
+        Style.dim = P.subtle;
+        Style.alarm = P.rose;
+        Style.warning = P.amber;
+        Style.field = P.field;
+        Style.radius = 13px;
+        Style.title-size = 20px;
+        Style.body-size = 15px;
+    }
+
+    // Catnip's picture of this planet, on this backdrop: the theme goes on from it, where it is.
+    property <bool> ours: Mlem.bridge.has-image && Mlem.bridge.color == root.backdrop
+        && Mlem.bridge.rect.height > 0
+        && abs(Mlem.bridge.rect.width / Mlem.bridge.rect.height - Planet.width / Planet.height) < 0.01;
+    // The picture's size, and logical pixels for each of its 1x ones.
+    property <length> box-width: root.ours ? Mlem.bridge.rect.width : root.planet.width * 1phx;
+    property <float> k: root.box-width / (Planet.width * 1px);
+    property <length> r: Planet.radius * root.k * 1px;
+    // Where the planet is at first.
+    property <length> home-x: root.ours ? Mlem.bridge.rect.x + Mlem.bridge.rect.width / 2 : root.width / 2;
+    property <length> home-y: root.ours ? Mlem.bridge.rect.y + Mlem.bridge.rect.height / 2 : root.height / 2;
+
+    // After the first frame, which is the bridge frame: what `init` sets is no change that Slint
+    // animates.
+    property <bool> entered;
+    Timer {
+        interval: 1ms;
+        running: !root.entered;
+        triggered => {
+            root.entered = true;
+        }
+    }
+    // The moonlet, the light and the words: in once the theme has started, out when a display
+    // manager takes over (Mrrp then fades from this frame to its own).
+    property <float> shown: root.entered && !Mlem.leaving ? 1 : 0;
+    animate shown { duration: Mlem.leaving ? 300ms : 1100ms; easing: ease-out; }
+    // Another picture on the screen gives way to the planet.
+    property <float> swapped: root.entered ? 1 : 0;
+    animate swapped { duration: 700ms; easing: ease-in-out; }
+    property <color> sky: root.ours || root.entered ? root.backdrop : Mlem.bridge.color;
+    animate sky { duration: 700ms; }
+    background: root.sky;
+
+    property <bool> asking: Mlem.prompt.kind != PromptKind.none && Mlem.monitor.primary;
+    property <bool> checking: root.asking && Mlem.prompt.checking;
+    // Refused, until the next try starts.
+    property <bool> refused: root.asking && Mlem.prompt.failed > 0 && !Mlem.prompt.checking && Mlem.prompt.length == 0;
+
+    // Asked something, the planet moves up and shares the middle of the screen with the card.
+    property <length> card-gap: 1.25 * root.r + 34px;
+    property <length> raised-y: max(1.3 * root.r + 24px,
+        (root.height - card.height - root.card-gap - 1.3 * root.r) / 2 + 1.3 * root.r);
+    property <float> up: root.asking ? 1 : 0;
+    animate up { duration: 650ms; easing: cubic-bezier(0.3, 0, 0.2, 1); }
+    property <length> cx: root.home-x;
+    property <length> cy: root.home-y + root.up * (min(root.raised-y, root.home-y) - root.home-y);
+
+    // ── The planet ──
+
+    BridgeLogo {
+        // Catnip's picture moves with the planet; another one stays and fades.
+        y: Mlem.bridge.rect.y + (root.ours ? root.cy - root.home-y : 0px);
+        opacity: root.ours ? 1 : 1 - root.swapped;
+    }
+    if !root.ours: Logo {
+        source: root.planet;
+        x: root.cx - self.width / 2;
+        y: root.cy - self.height / 2;
+        opacity: root.swapped;
+    }
+
+    // ── The ring's light ──
+
+    // How far the boot, or the update, has come: the near side of the ring fills from the left.
+    property <bool> updating: Mlem.phase == Phase.update;
+    property <float> progress: root.updating ? Mlem.update-progress
+        : Mlem.phase == Phase.boot && Mlem.progress-known ? Mlem.progress : 0;
+    property <float> filled: clamp(root.progress, 0, 1);
+    animate filled { duration: 600ms; easing: ease-out; }
+    if root.filled > 0.005 && !root.asking: RingLight {
+        x: root.cx;
+        y: root.cy;
+        scale: root.k;
+        from: 179.5deg;
+        to: 179.5deg - root.filled * 179deg;
+        ink: P.moon;
+        strength: root.shown;
+    }
+    // Its tip.
+    if root.filled > 0.005 && root.filled < 0.995 && !root.asking: Rectangle {
+        property <angle> at: 179.5deg - root.filled * 179deg;
+        property <length> size: 16 * root.k * 1px;
+        x: root.cx + Planet.x(self.at) * root.k * 1px - self.size / 2;
+        y: root.cy + Planet.y(self.at) * root.k * 1px - self.size / 2;
+        width: self.size;
+        height: self.size;
+        opacity: root.shown;
+        background: @radial-gradient(circle, #ffffff 0%, P.moon 14%, P.glow.with-alpha(35%) 30%, transparent 70%);
+    }
+
+    // While something is asked, the ring answers: brighter with each key and as more is typed,
+    // rose when the answer was wrong.
+    property <float> typed: min(1, Mlem.prompt.length / 12);
+    property <float> keys: Mlem.prompt.length;
+    animate keys { duration: 420ms; easing: ease-out; }
+    property <float> flash: clamp(Mlem.prompt.length - root.keys, 0, 1);
+    property <float> steady: !root.asking ? 0 : root.refused ? 0.95 : root.checking ? 0.45 : 0.3 + 0.4 * root.typed;
+    animate steady { duration: 260ms; easing: ease-out; }
+    property <color> tint: root.refused ? P.rose : root.accent.mix(P.glow, 50%);
+    animate tint { duration: root.refused ? 160ms : 600ms; easing: ease-out; }
+    property <float> light: (root.steady + 0.35 * root.flash) * root.up;
+    if root.light > 0.01: Rectangle {
+        x: root.cx;
+        y: root.cy;
+        width: 0px;
+        height: 0px;
+        RingLight {
+            scale: root.k;
+            from: 179.5deg;
+            to: 0.5deg;
+            ink: root.tint;
+            strength: root.light;
+        }
+        // The far side, where the planet does not hide it.
+        RingLight {
+            scale: root.k;
+            from: 180deg;
+            to: 244deg;
+            ink: root.tint;
+            strength: root.light * 0.6;
+        }
+        RingLight {
+            scale: root.k;
+            from: 296deg;
+            to: 360deg;
+            ink: root.tint;
+            strength: root.light * 0.6;
+        }
+    }
+
+    // ── The moonlet ──
+
+    // One orbit every seven seconds, coming out from behind the planet.
+    property <angle> moon-at: root.motion ? mod(animation-tick(), 7s) / 7s * 360deg + 262deg : 150deg;
+    Rectangle {
+        x: root.cx;
+        y: root.cy;
+        width: 0px;
+        height: 0px;
+        opacity: root.shown;
+        // Its tail: the places it has just been.
+        for step in 30: Rectangle {
+            property <angle> at: root.moon-at - (step + 1) * 1.4deg;
+            property <length> size: max(1px, (4 - step * 0.09) * root.k * 1px);
+            x: Planet.x(self.at) * root.k * 1px - self.size / 2;
+            y: Planet.y(self.at) * root.k * 1px - self.size / 2;
+            width: self.size;
+            height: self.size;
+            border-radius: self.size / 2;
+            background: P.glow.with-alpha(0.36 * (1 - (step + 1) / 31) * Planet.seen(self.at));
+        }
+        Rectangle {
+            property <length> size: 18 * root.k * 1px;
+            x: Planet.x(root.moon-at) * root.k * 1px - self.size / 2;
+            y: Planet.y(root.moon-at) * root.k * 1px - self.size / 2;
+            width: self.size;
+            height: self.size;
+            opacity: Planet.seen(root.moon-at);
+            background: @radial-gradient(circle, P.moon 0%, P.moon 16%, P.glow.with-alpha(45%) 28%, P.glow.with-alpha(12%) 50%, transparent 72%);
+        }
+    }
+
+    // While the answer is checked, a bead of light races round the ring, as round the moon on
+    // the login screen.
+    property <float> racing: root.checking ? 1 : 0;
+    animate racing { duration: 260ms; delay: root.checking ? 90ms : 0ms; }
+    property <angle> bead-at: mod(animation-tick(), 1400ms) / 1400ms * 360deg;
+    if root.racing > 0.01: Rectangle {
+        x: root.cx;
+        y: root.cy;
+        width: 0px;
+        height: 0px;
+        opacity: root.racing;
+        for step in 60: Rectangle {
+            property <angle> at: root.bead-at - step * 1.8deg;
+            property <float> fade: 1 - step / 60;
+            property <length> size: max(1px, 5 * root.k * self.fade * 1px);
+            x: Planet.x(self.at) * root.k * 1px - self.size / 2;
+            y: Planet.y(self.at) * root.k * 1px - self.size / 2;
+            width: self.size;
+            height: self.size;
+            border-radius: self.size / 2;
+            background: P.moon.with-alpha(0.6 * self.fade * Planet.seen(self.at));
+        }
+        Rectangle {
+            property <length> size: 40 * root.k * 1px;
+            x: Planet.x(root.bead-at) * root.k * 1px - self.size / 2;
+            y: Planet.y(root.bead-at) * root.k * 1px - self.size / 2;
+            width: self.size;
+            height: self.size;
+            opacity: Planet.seen(root.bead-at);
+            background: @radial-gradient(circle, #ffffff 0%, #ffffff 9%, P.glow.with-alpha(60%) 18%, root.accent.with-alpha(18%) 42%, transparent 70%);
+        }
+    }
+
+    // ── Words ──
+
+    // What the phase is, under the planet.
+    property <string> doing: Mlem.phase == Phase.shutdown ? @tr("Powering off")
+        : Mlem.phase == Phase.reboot ? @tr("Restarting")
+        : Mlem.phase == Phase.update ? @tr("Installing updates, {}%", round(Mlem.update-progress * 100))
+        : Mlem.phase == Phase.firmware-update ? @tr("Updating the firmware")
+        : "";
+    if root.doing != "": Text {
+        x: (root.width - self.width) / 2;
+        y: root.cy + 1.35 * root.r + 26px;
+        text: root.doing;
+        color: P.text-soft;
+        font-size: 15px;
+        opacity: root.shown * (1 - root.up);
+    }
+
+    // Catnip booted a read-only snapshot.
+    if Mlem.snapshot: Rectangle {
+        x: (root.width - self.width) / 2;
+        y: 28px;
+        width: snapshot.preferred-width + 28px;
+        height: snapshot.preferred-height + 12px;
+        border-radius: self.height / 2;
+        background: P.amber.with-alpha(10%);
+        border-width: 1px;
+        border-color: P.amber.with-alpha(45%);
+        opacity: root.shown;
+        snapshot := Text {
+            text: "Read-only snapshot";
+            color: P.amber;
+            font-size: 14px;
+        }
+    }
+
+    property <length> mark-y: round((root.height * 0.9 - mark.height / 2) / 1px) * 1px;
+    mark := Logo {
+        source: root.wordmark;
+        x: round((root.width - self.width) / 2 / 1px) * 1px;
+        y: root.mark-y;
+        // Out of the card's way on a short screen.
+        opacity: root.show-wordmark ? root.shown * (1 - root.up * (card.y + card.height + 16px > self.y ? 1 : 0)) : 0;
+    }
+
+    Messages {
+        x: 48px;
+        y: (root.show-wordmark ? root.mark-y - 32px : root.height - 48px) - self.height;
+        width: root.width - 96px;
+        color: P.text-soft;
+        opacity: root.shown * (1 - root.up);
+    }
+
+    // ── The question ──
+
+    property <string> noun: Mlem.prompt.kind == PromptKind.passphrase ? @tr("passphrase")
+        : Mlem.prompt.kind == PromptKind.recovery-key ? @tr("recovery key")
+        : Mlem.prompt.kind == PromptKind.pin ? @tr("PIN")
+        : @tr("answer");
+    property <string> label: Mlem.prompt.target == "" ? ""
+        : Mlem.prompt.kind == PromptKind.passphrase ? @tr("Passphrase")
+        : Mlem.prompt.kind == PromptKind.recovery-key ? @tr("Recovery key")
+        : Mlem.prompt.kind == PromptKind.pin ? @tr("PIN")
+        : "";
+
+    // A refused answer shakes the card, as in the lock screen.
+    property <float> shake: 0;
+    states [
+        wrong when root.refused: {
+            shake: 1;
+            in {
+                animate shake { duration: 460ms; easing: linear; }
+            }
+        }
+    ]
+    property <length> sway: root.motion ? 14px * sin(root.shake * 1080deg) * (1 - root.shake) : 0px;
+
+    card := Rectangle {
+        width: min(root.width - 48px, 400px);
+        height: column.preferred-height;
+        x: round(((root.width - self.width) / 2 + root.sway) / 1px) * 1px;
+        y: round((root.cy + root.card-gap + (1 - root.up) * 28px) / 1px) * 1px;
+        visible: root.up > 0.01;
+        opacity: root.up;
+        border-radius: 20px;
+        background: P.surface.with-alpha(92%);
+        border-width: 1px;
+        border-color: root.accent.with-alpha(22%);
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 0px;
+            width: 40px;
+            height: 2px;
+            background: P.line.with-alpha(70%);
+        }
+
+        column := VerticalLayout {
+            padding: 24px;
+            padding-top: 22px;
+            spacing: 0px;
+            HorizontalLayout {
+                alignment: center;
+                Logo {
+                    source: root.lock;
+                    colorize: root.refused ? P.rose : root.accent;
+                }
+            }
+            Rectangle {
+                height: 10px;
+            }
+            Text {
+                text: Mlem.prompt.target != "" ? Mlem.prompt.target : Mlem.prompt.message;
+                color: P.text;
+                font-size: Style.title-size;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            if root.label != "": Text {
+                text: root.label;
+                color: P.subtle;
+                font-size: 14px;
+                horizontal-alignment: center;
+            }
+            Rectangle {
+                height: 16px;
+            }
+            HorizontalLayout {
+                alignment: center;
+                if Mlem.prompt.kind == PromptKind.touch: Text {
+                    text: @tr("Touch your security key");
+                    color: P.text-soft;
+                    font-size: Style.body-size;
+                }
+                if Mlem.prompt.kind != PromptKind.touch: PassphraseField {
+                    width: card.width - 48px;
+                    ink: P.glow;
+                    border: root.refused ? P.rose.with-alpha(70%) : root.accent.with-alpha(root.checking ? 35% : 60%);
+                }
+            }
+            Rectangle {
+                height: 12px;
+            }
+            // One line, always there, so that the card keeps its size.
+            Text {
+                text: root.checking ? @tr("Checking…")
+                    : Mlem.prompt.failed > 0 ? @tr("Wrong {}, try again", root.noun)
+                    : Mlem.prompt.waiting == 1 ? @tr("One more disk waits")
+                    : Mlem.prompt.waiting > 1 ? @tr("More disks wait")
+                    : " ";
+                color: !root.checking && Mlem.prompt.failed > 0 ? P.rose : P.subtle;
+                font-size: 14px;
+                horizontal-alignment: center;
+            }
+            if Mlem.prompt.caps-lock: CapsLockHint {
+                horizontal-alignment: center;
+                font-size: 14px;
+            }
+        }
+    }
+}

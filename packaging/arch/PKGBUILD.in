@@ -50,7 +50,7 @@ package_penumbra-editor() {
 }
 
 package_penumbra-boot() {
-    pkgdesc='Optional Penumbra boot loader artwork and Plymouth theme'
+    pkgdesc='Optional Penumbra boot loader artwork and Plymouth and Mlem themes'
     depends=("penumbra-desktop=$pkgver-$pkgrel")
     _copy "${_boot[@]}"
 }

@@ -22,6 +22,12 @@ Singleton {
     readonly property color control: mix("button")
     readonly property color line: alpha(text, light ? 0.12 : 0.10)
     readonly property color lineStrong: alpha(accent, level("lineStrong"))
+    // Floating glass is drawn as on the login screen: a rim with some of the accent in it, and
+    // light from above that has faded out a little way down (Sheen.qml, sheened()).
+    readonly property color rim: alpha(accent, level("rim"))
+    readonly property color sheen: alpha(mix("sheenInk"), level("sheen"))
+    // A fill with the sheen over it, as translucent as the fill was.
+    function sheened(fill) { return alpha(Qt.tint(fill, sheen), fill.a); }
     // Behind full-screen overlays (launcher, session menu, polkit, screenshots).
     readonly property color scrim: mix("shade")
     readonly property color accent: mix("accent")
@@ -68,9 +74,9 @@ Singleton {
     // The levels the derived colours are made with, per mode: dark glass wants faint lines and white
     // light, light glass denser fills and dark overlays.
     readonly property var levels: ({
-        dark: { glass: 0.58, glassStrong: 0.72, raised: 0.55, line: 0.16, lineStrong: 0.34,
+        dark: { glass: 0.58, glassStrong: 0.72, raised: 0.55, line: 0.16, lineStrong: 0.34, rim: 0.2, sheen: 0.08,
                 highlightGain: 1, shadowAlpha: 0.55, overlayAlpha: 0.08, overlayStrongAlpha: 0.12 },
-        light: { glass: 0.78, glassStrong: 0.9, raised: 0.7, line: 0.22, lineStrong: 0.42,
+        light: { glass: 0.78, glassStrong: 0.9, raised: 0.7, line: 0.22, lineStrong: 0.42, rim: 0.28, sheen: 0.55,
                  highlightGain: 2.7, shadowAlpha: 0.18, overlayAlpha: 0.06, overlayStrongAlpha: 0.1 }
     })
 
@@ -80,6 +86,8 @@ Singleton {
         const p = Object.assign({}, P.colors, colors ?? {}, levels[m]);
         p.mode = m;
         p.highlight = "#ffffff";
+        // Dark glass catches the accent's light, light glass a white one.
+        p.sheenInk = m === "light" ? "#ffffff" : p.accentBright;
         p.shadow = m === "light" ? p.shade : "#000000";
         p.overlay = m === "light" ? "#000000" : "#ffffff";
         return p;

@@ -34,6 +34,7 @@ WallpaperScene {
         z: 4
         active: root.desktop && !root.clean
         running: root.auraRunning
+        covered: root.covered
         center: root.planet
         orbitRadius: 465
         clockY: 362

@@ -14,11 +14,21 @@ Item {
     property bool clean: false
     // Only the desktop opts in; lock-screen scenes never contain desktop widgets.
     property bool desktop: false
+    // The launcher is open over this screen; the desktop widgets step back (DesktopDepth).
+    property bool covered: false
     // Device pixels per scene unit, so layers decode no larger than they are shown.
     property real pixelScale: 1
     readonly property bool backgroundReady: sky.status === Image.Ready
 
-    SceneLayer { id: sky; scene: root; name: root.clean ? "sky-clean" : "sky"; z: 0 }
+    // A wordmark the foreground would cover (Umbra's, on the shore) is a layer of its own, in
+    // front of the whole scene, over the one backdrop there is without it.
+    readonly property bool frontWordmark: layers.some(layer => layer.name === "wordmark")
+    SceneLayer { id: sky; scene: root; name: root.clean || root.frontWordmark ? "sky-clean" : "sky"; z: 0 }
+    Loader {
+        z: 100
+        active: root.frontWordmark && !root.clean
+        sourceComponent: SceneLayer { scene: root; name: "wordmark" }
+    }
 
     // Seconds of animation; ticking at 30 Hz keeps the redraws cheap.
     property real t: 0
