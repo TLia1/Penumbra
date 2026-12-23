@@ -157,11 +157,11 @@ class InstallerInterface(unittest.TestCase):
         app.s.update(GREETER='mrrp', SPLASH='mlem', GPU_NVIDIA_DRIVER='nouveau')
         rows = {row.key: row for row in app.rows()}
         self.assertEqual(rows['MRRP_REF'].value, 'Release v1.1.0 (default)')
-        self.assertEqual(rows['MLEM_REF'].value, 'Release v1.0.0 (default)')
-        self.assertEqual(rows['PENUMBRA_REF'].value, 'Release v1.1.0 (default)')
+        self.assertEqual(rows['MLEM_REF'].value, 'Release v1.0.1 (default)')
+        self.assertEqual(rows['PENUMBRA_REF'].value, 'Release v1.1.1 (default)')
         summary = ' '.join(line.strip() for line, _ in app.summary())
         self.assertIn('Mrrp Release v1.1.0 (default)', summary)
-        self.assertIn('Mlem Release v1.0.0 (default)', summary)
+        self.assertIn('Mlem Release v1.0.1 (default)', summary)
         self.assertIn('Boot splash  Mlem (built from source)', summary)
         # A branch is not called a release.
         app.s['MRRP_REF'] = 'main'

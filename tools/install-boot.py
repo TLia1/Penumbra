@@ -147,6 +147,9 @@ def preset_jobs(directory):
                 raise ValueError(f'Unsupported kernel location: {path}')
             if image.is_symlink() or not image.is_file():
                 raise ValueError(f'Existing regular initramfs required: {image}')
+            if p + '_config' in values or 'ALL_config' in values:
+                # As `mkinitcpio -P` does with such a preset, which then reads no drop-ins.
+                options += ['-c', config]
             jobs.append((kernel, image, options))
     if not jobs or len({j[1] for j in jobs}) != len(jobs):
         raise ValueError('Missing presets or duplicate initramfs destinations.')
@@ -942,11 +945,21 @@ def stock_splash_preset_updates(directory):
 def check_mkinitcpio():
     if any(Path(d).exists() and any(Path(d).iterdir()) for d in ('/etc/initcpio/post', '/usr/lib/initcpio/post')):
         raise ValueError('Custom mkinitcpio post hooks require manual setup to avoid extra boot writes.')
-    if list(Path('/etc/mkinitcpio.conf.d').glob('*.conf')):
-        raise ValueError('mkinitcpio drop-ins require manual setup; no hooks changed.')
+    for path in sorted(Path('/etc/mkinitcpio.conf.d').glob('*.conf')):
+        if not only_adds_files(path.read_text()):
+            raise ValueError(f'{path} does more than add MODULES, BINARIES or FILES, so it may override '
+                             'HOOKS; move its settings to /etc/mkinitcpio.conf, then retry. No hooks changed.')
 
 
-def build_images(tx, config, jobs, cmdline, wanted):
+def only_adds_files(text):
+    """Whether a mkinitcpio drop-in only lists modules, binaries or files, as the one that
+    tools/penumbra-install.sh writes for the graphics drivers does. It is read after
+    mkinitcpio.conf, so any other could undo the HOOKS written there."""
+    text = re.sub(r'(^|\s)#.*', r'\1', text)
+    return not re.sub(r'^\s*(MODULES|BINARIES|FILES)\+?=\([\w\s./@:+?-]*\)[ \t]*$', '', text, flags=re.M).strip()
+
+
+def build_images(tx, jobs, cmdline, wanted):
     """Build each image beside the one it replaces, and check that it holds every path in
     `wanted` and a UKI the command line `cmdline`. The caller moves them into place."""
     staged_images = []
@@ -954,7 +967,8 @@ def build_images(tx, config, jobs, cmdline, wanted):
         stage = tx.stage(image)
         uki = image.suffix == '.efi'
         uki_options = ['--cmdline', '/etc/kernel/cmdline'] if uki else []
-        run('mkinitcpio', '-c', str(config), '-k', str(kernel), '-U' if uki else '-g', str(stage), *options, *uki_options)
+        # No -c here: with it, mkinitcpio leaves out /etc/mkinitcpio.conf.d, and the graphics drivers there.
+        run('mkinitcpio', '-k', str(kernel), '-U' if uki else '-g', str(stage), *options, *uki_options)
         if uki:
             if uki_section(stage, '.cmdline').rstrip(b'\0').decode().strip() != cmdline:
                 raise ValueError('Rebuilt UKI changed the embedded kernel command line.')
@@ -1043,7 +1057,7 @@ def apply_plymouth(limine=None, refind=None, catnip=None):
         elif not uki_jobs:
             defaults.write_text(cmdline)
         run('plymouth-set-default-theme', 'penumbra')
-        staged_images = build_images(tx, config, jobs, cmdline if uki_jobs else None,
+        staged_images = build_images(tx, jobs, cmdline if uki_jobs else None,
                                      ('usr/bin/plymouth', 'penumbra.plymouth'))
         # UKIs carry their command line and initrd; keep their existing GRUB chainload entries.
         # Limine, rEFInd and Catnip entries name the images directly, so they need no regeneration.
@@ -1110,7 +1124,7 @@ def apply_mlem(catnip=None):
         config.write_text(hooks)
         # Checks that the theme compiles, and changes the theme line of mlem.toml and nothing else.
         run('mlem', 'theme', 'apply', MLEM_THEME, '--no-initramfs')
-        staged_images = build_images(tx, config, jobs, cmdline, ('usr/lib/mlem/mlemd', 'usr/lib/mlem/bundle'))
+        staged_images = build_images(tx, jobs, cmdline, ('usr/lib/mlem/mlemd', 'usr/lib/mlem/bundle'))
         for stage, image in staged_images:
             os.replace(stage, image)
     if handoff:

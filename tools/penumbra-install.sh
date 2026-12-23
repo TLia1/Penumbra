@@ -10,12 +10,12 @@ CATNIP_URL=https://github.com/TLia1/Catnip.git
 MRRP_URL=https://github.com/TLia1/mrrp.git
 MLEM_URL=https://github.com/TLia1/mlem.git
 # The releases installed by default. Standalone ArchISO copies carry these pins with them.
-RELEASE_TAG=v1.1.0
+RELEASE_TAG=v1.1.1
 PAWTH_RELEASE_TAG=v1.0.0
-# Catnip and Mrrp 1.1.0 hand the screen over from and to Mlem.
-CATNIP_RELEASE_TAG=v1.1.0
+# Catnip and Mrrp hand the screen over from and to Mlem since 1.1.0.
+CATNIP_RELEASE_TAG=v1.1.1
 MRRP_RELEASE_TAG=v1.1.0
-MLEM_RELEASE_TAG=v1.0.0
+MLEM_RELEASE_TAG=v1.0.1
 # Penumbra's themes for Mrrp and Mlem, which older revisions lack.
 MRRP_THEME=system/etc/mrrp/themes/penumbra/theme.slint
 MLEM_THEME=boot/mlem/theme.toml
@@ -809,9 +809,12 @@ fetch_catnip() {
     # A full clone: makepkg mirrors it, and its pkgver counts the commits.
     git clone --branch "$CATNIP_REF" -- "$CATNIP_URL" "$WORK/catnip-build/Catnip.git"
     CATNIP_COMMIT=$(git -C "$WORK/catnip-build/Catnip.git" rev-parse HEAD)
-    [[ -f $WORK/catnip-build/Catnip.git/packaging/aur/catnip-git/PKGBUILD && -f $WORK/catnip-build/Catnip.git/rust-toolchain.toml ]] \
+    # The recipe is catnip-boot-git since Catnip 1.1.1, and catnip-git before.
+    local recipe=$WORK/catnip-build/Catnip.git/packaging/aur/catnip-boot-git
+    [[ -d $recipe ]] || recipe=${recipe%/*}/catnip-git
+    [[ -f $recipe/PKGBUILD && -f $WORK/catnip-build/Catnip.git/rust-toolchain.toml ]] \
         || die 'The selected Catnip revision lacks its Arch package recipe. No disk has been erased.'
-    cp "$WORK/catnip-build/Catnip.git/packaging/aur/catnip-git/"* "$WORK/catnip-build/"
+    cp "$recipe/"* "$WORK/catnip-build/"
 }
 
 fetch_mrrp() {

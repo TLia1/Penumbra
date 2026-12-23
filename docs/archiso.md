@@ -236,8 +236,8 @@ names that could not be installed are written to
 
 ## Choose the revisions
 
-By default the installer uses Penumbra `v1.1.0`, Pawth `v1.0.0`, Catnip `v1.1.0`,
-Mrrp `v1.1.0` and Mlem `v1.0.0`: the tags `RELEASE_TAG` (matching `VERSION`),
+By default the installer uses Penumbra `v1.1.1`, Pawth `v1.0.0`, Catnip `v1.1.1`,
+Mrrp `v1.1.0` and Mlem `v1.0.1`: the tags `RELEASE_TAG` (matching `VERSION`),
 `PAWTH_RELEASE_TAG`, `CATNIP_RELEASE_TAG`, `MRRP_RELEASE_TAG` and
 `MLEM_RELEASE_TAG` in `tools/penumbra-install.sh`. Catnip and Mrrp `v1.1.0` are
 the first to hand the screen over from and to Mlem. The
@@ -268,9 +268,10 @@ an independent authenticity signature. GitHub is the source of trust for every
 project. You can review the recipes and installer before confirming disk erasure.
 
 Catnip (when chosen) is cloned from **<https://github.com/TLia1/Catnip>** before
-erasure, and the target builds its `packaging/aur/catnip-git` recipe from that
-**same commit**: the build copy's `source` points at the fetched clone. The
-recipe is offered for review with the others.
+erasure, and the target builds its `packaging/aur/catnip-boot-git` recipe
+(`catnip-git` before Catnip 1.1.1) from that **same commit**: the build copy's
+`source` points at the fetched clone. The recipe is offered for review with the
+others.
 
 Mrrp (when chosen) is cloned from **<https://github.com/TLia1/mrrp>** in the same
 way, and the target builds its `packaging/PKGBUILD` from that **same commit**. Two

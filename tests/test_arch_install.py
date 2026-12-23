@@ -177,7 +177,7 @@ class ArchInstaller(unittest.TestCase):
             mlem, git = commit('mlem', {'packaging/PKGBUILD': 'pkgname=(mlem-git mlem-preview-git)\nsource=(online)\n',
                                         'packaging/mlem.install': '', 'rust-toolchain.toml': ''})
             release = subprocess.check_output([*git, 'rev-parse', 'HEAD'], env=env, text=True).strip()
-            subprocess.run([*git, 'tag', 'v1.0.0'], env=env, check=True)
+            subprocess.run([*git, 'tag', 'v1.0.1'], env=env, check=True)
             commit('mlem', {'README.md': 'development\n'})
             env.update(PENUMBRA=penumbra.as_uri(), MLEM=mlem.as_uri(), DIRECTORY=directory)
 
@@ -203,9 +203,45 @@ class ArchInstaller(unittest.TestCase):
             self.assertIn('has no theme for Mlem', check.stderr)
             self.assertIn('No disk has been erased', check.stderr)
 
+    def test_catnip_recipe_is_found_under_its_new_and_old_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {**os.environ, 'HOME': directory, 'GIT_CONFIG_NOSYSTEM': '1', 'DIRECTORY': directory}
+            catnip = root / 'catnip'
+            catnip.mkdir()
+
+            def git(*args):
+                subprocess.run(['git', '-C', str(catnip), '-c', 'user.name=Test', '-c', 'user.email=test@example.org',
+                                *args], env=env, check=True)
+
+            git('init', '-q')
+            (catnip / 'rust-toolchain.toml').write_text('')
+            for tag, name in (('none', None), ('v1.1.0', 'catnip-git'), ('v1.1.1', 'catnip-boot-git')):
+                shutil.rmtree(catnip / 'packaging', ignore_errors=True)
+                if name:
+                    recipe = catnip / 'packaging/aur' / name
+                    recipe.mkdir(parents=True)
+                    (recipe / 'PKGBUILD').write_text(f'pkgname={name}\n')
+                    (recipe / 'catnip.install').write_text('')
+                git('add', '-A')
+                git('commit', '-qm', tag)
+                git('tag', tag)
+                with self.subTest(tag=tag):
+                    check = bash('''
+                        WORK=$DIRECTORY/work-$REF; mkdir -p "$WORK/Penumbra/boot/catnip"
+                        touch "$WORK/Penumbra/boot/catnip/theme.toml"
+                        CATNIP_URL=$DIRECTORY/catnip CATNIP_REF=$REF
+                        fetch_catnip; cat "$WORK/catnip-build/PKGBUILD"; test -f "$WORK/catnip-build/catnip.install"
+                    ''', env={**env, 'REF': tag})
+                    self.assertEqual(check.returncode == 0, bool(name), check.stderr)
+                    if name:
+                        self.assertEqual(check.stdout, f'pkgname={name}\n')
+                    else:
+                        self.assertIn('lacks its Arch package recipe', check.stderr)
+
     def test_pins_and_the_mlem_theme_in_this_checkout(self):
         pins = bash('printf "%s\\n" "$RELEASE_TAG" "$CATNIP_RELEASE_TAG" "$MRRP_RELEASE_TAG" "$MLEM_RELEASE_TAG"')
-        self.assertEqual(pins.stdout.split(), ['v' + (ROOT / 'VERSION').read_text().strip(), 'v1.1.0', 'v1.1.0', 'v1.0.0'])
+        self.assertEqual(pins.stdout.split(), ['v' + (ROOT / 'VERSION').read_text().strip(), 'v1.1.1', 'v1.1.0', 'v1.0.1'])
         self.assertTrue((ROOT / bash('printf %s "$MLEM_THEME"').stdout).is_file())
 
     def test_graphics_detects_hybrid_gpus_but_ignores_nvidia_audio(self):
@@ -478,8 +514,8 @@ cat "$HOME/calls"
         LAYOUT='us', HOSTNAME='penumbra', DESKTOP_USER='penumbratest', SUDO_USER_ENABLED='yes',
         LOGIN_SHELL='fish', GREETER='mrrp', FILE_MANAGER='pawth', EDITOR_CONFIG='yes',
         EXTRA_PACKAGES='bat git-delta',
-        SPLASH='mlem', PENUMBRA_REF='v1.1.0', PAWTH_REF='v1.0.0', CATNIP_REF='v1.1.0', MRRP_REF='v1.1.0',
-        MLEM_REF='v1.0.0')
+        SPLASH='mlem', PENUMBRA_REF='v1.1.1', PAWTH_REF='v1.0.0', CATNIP_REF='v1.1.1', MRRP_REF='v1.1.0',
+        MLEM_REF='v1.0.1')
 
     # Validation reads only inventories: the disk, keymap and size checks are mocked.
     VALIDATION_MOCKS = """

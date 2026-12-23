@@ -40,7 +40,7 @@ backups identify the files changed before the interruption.
 git clone https://github.com/TLia1/Panumbra.git Penumbra
 cd Penumbra
 git fetch --tags
-git switch --detach v1.1.0
+git switch --detach v1.1.1
 ./install.sh
 ```
 
@@ -70,6 +70,16 @@ tools/build-arch-packages.sh "dist/arch/$(cat VERSION)"
    override files. If you edited a stock file directly, its previous copy is in
    the timestamped installer backup. Boot loader and initramfs changes have
    their own [boot backup recovery procedure](boot-themes.md#restore-a-boot-backup).
+
+## Migration for 1.1.1
+
+No setting, preference or stock file changes. Catnip's Arch packages are now
+called `catnip-boot` and `catnip-boot-git`, because the AUR's `catnip` is another
+program. When you upgrade Catnip from an older package, pacman asks whether to
+remove it: answer yes. Mlem 1.0.1 also draws on laptop panels whose driver takes no
+picture without a mode-set, where 1.0.0 left the firmware's logo; upgrade it
+before running `./install.sh --boot-only`, which rebuilds the initramfs and now
+accepts the graphics drop-in that the Arch installer writes.
 
 ## Migration for 1.1.0
 

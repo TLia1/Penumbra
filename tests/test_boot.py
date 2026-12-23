@@ -432,9 +432,26 @@ class IntegrationTests(unittest.TestCase):
         self.write('/etc/mkinitcpio.conf.d/custom.conf', 'HOOKS=(custom)')
         before = self.snapshot()
         with patch.object(boot.shutil, 'which', return_value='/bin/mock'):
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, 'custom.conf'):
                 boot.apply_plymouth()
         self.assertEqual(self.snapshot(), before)
+
+    def test_dropin_that_only_adds_files_is_fine(self):
+        installer = subprocess.run(
+            ['bash', '-c', 'source "$1"; GPU_EARLY_MODULES=i915 GPU_NVIDIA_DRIVER=open; graphics_initramfs_config', '_',
+             str(boot.ROOT / 'tools/penumbra-install.sh')], check=True, capture_output=True, text=True).stdout
+        self.assertIn('nvidia_drm', installer)
+        for text in (installer, '', '# HOOKS=(base)\n', 'MODULES=(btrfs)\nFILES+=(\n  /etc/a.key # the key\n  /etc/b\n)\n'):
+            self.assertTrue(boot.only_adds_files(text), text)
+        for text in ('HOOKS=(base udev)\n', 'HOOKS+=(mlem)\n', 'MODULES+=($(ls))\n', 'MODULES+=(a); HOOKS=()\n',
+                     'MODULES+=(a)\nCOMPRESSION="lz4"\n', 'source /etc/other\n'):
+            self.assertFalse(boot.only_adds_files(text), text)
+
+    def test_dropin_stays_in_the_image_unless_the_preset_leaves_it_out(self):
+        preset = self.root / 'etc/mkinitcpio.d/linux.preset'
+        self.assertNotIn('-c', boot.preset_jobs(preset.parent)[0][2])
+        preset.write_text("ALL_config='/etc/mkinitcpio.conf'\n" + preset.read_text())
+        self.assertEqual(boot.preset_jobs(preset.parent)[0][2], ['-c', '/etc/mkinitcpio.conf'])
 
     def test_refind_detection_success_and_restore(self):
         self.write('/sys/firmware/efi/efivars/LoaderInfo-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f', '')
@@ -568,6 +585,21 @@ class IntegrationTests(unittest.TestCase):
         boot.restore(next((self.root / 'backups').iterdir()))
         self.assertEqual(self.snapshot(), self.original)
         self.assertFalse((self.root / 'etc/mlem/themes/penumbra').exists())
+
+    def test_mlem_with_the_arch_installers_graphics_dropin(self):
+        config = self.mlem_fixture()
+        self.write('/etc/mkinitcpio.conf.d/20-penumbra-graphics.conf',
+                   '# Written by the Penumbra Arch installer.\nMODULES+=(i915 nvidia nvidia_modeset nvidia_uvm nvidia_drm)\n')
+        listing = 'usr/lib/mlem/mlemd\nusr/lib/mlem/bundle\n'
+        with patch.object(boot.shutil, 'which', return_value='/bin/mock'), patch.object(boot, 'run', side_effect=self.fake_mlem) as run, \
+                patch.object(boot.subprocess, 'check_output', return_value=listing):
+            boot.apply_mlem(config)
+        # mkinitcpio reads no drop-ins with -c: the image would lack the graphics drivers.
+        built = [call.args for call in run.call_args_list if call.args[0] == 'mkinitcpio']
+        self.assertEqual(len(built), 1)
+        self.assertNotIn('-c', built[0])
+        self.assertTrue((self.root / 'etc/mlem/themes/penumbra/theme.slint').is_file())
+        self.assertIn('handoff = "image"', config.read_text())
 
     def test_mlem_image_without_bundle_rolls_back(self):
         config = self.mlem_fixture()

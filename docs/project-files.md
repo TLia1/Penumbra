@@ -11,7 +11,7 @@ Penumbra is a Wayland desktop bundle for Arch Linux and derivatives. MangoWM man
 | `.github/workflows/ci.yml` | GitHub Actions workflow: installs the Arch test toolchain, runs Python and Node tests, runs ShellCheck, builds packages, checks installer compatibility and release pins, and publishes packages for version tags. |
 | `.gitignore` | Excludes Python bytecode caches and local `dist/arch` package build output. |
 | `README.md` | Project introduction, installation paths, first-login shortcuts, preview links, and guide index. |
-| `VERSION` | Current source release version (`1.1.0` in this checkout); package and ISO builders use it for release tagging. |
+| `VERSION` | Current source release version (`1.1.1` in this checkout); package and ISO builders use it for release tagging. |
 | `install.sh` | Main source installer and uninstaller. Detects or accepts a distribution, installs packages, applies user and system files, substitutes settings placeholders, backs up changes, offers optional boot integration, and supports preview/partial-install modes. |
 | `EXTENDING.md` | Developer guide for distribution ports, installer settings, Quickshell features, palette changes, generated files, and pre-commit workflow. |
 

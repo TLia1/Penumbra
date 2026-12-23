@@ -487,7 +487,7 @@ class DemoSystem(System):
 
     def remote_refs(self, url):
         time.sleep(0.4)
-        return ['v0.1.0', 'v0.2.0', 'v1.0.0', 'v1.1.0'], ['main', 'mango-only', 'next']
+        return ['v0.1.0', 'v0.2.0', 'v1.0.0', 'v1.1.0', 'v1.1.1'], ['main', 'mango-only', 'next']
 
 
 # ─── Drawing ─────────────────────────────────────────────────────────────────
@@ -1798,11 +1798,11 @@ def parse_args(argv):
     parser.add_argument('--output', help='where to write the settings (KEY=VALUE lines)')
     parser.add_argument('--demo', action='store_true', help='preview with invented disks; changes nothing')
     parser.add_argument('--gpu', default=None, help='detected vendors, e.g. intel=1,amd=0,nvidia=1')
-    parser.add_argument('--release-tag', default='v1.1.0')
+    parser.add_argument('--release-tag', default='v1.1.1')
     parser.add_argument('--pawth-tag', default='v1.0.0')
-    parser.add_argument('--catnip-tag', default='v1.1.0')
+    parser.add_argument('--catnip-tag', default='v1.1.1')
     parser.add_argument('--mrrp-tag', default='v1.1.0')
-    parser.add_argument('--mlem-tag', default='v1.0.0')
+    parser.add_argument('--mlem-tag', default='v1.0.1')
     parser.add_argument('--penumbra-url', default='https://github.com/TLia1/Panumbra.git')
     parser.add_argument('--pawth-url', default='https://github.com/TLia1/Pawth.git')
     parser.add_argument('--catnip-url', default='https://github.com/TLia1/Catnip.git')
